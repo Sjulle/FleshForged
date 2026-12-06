@@ -14,6 +14,15 @@ Local clone: `~/Desktop/FleshForged`. Godot is at `~/Desktop/Godot.app`; Claude 
 - **First UI: skill picker** (built and rendered; waiting for Jacob's test). HUD bottom buttons (Skills works; Inventory/Menu placeholders). Full-screen picker: Warrior/Archer/Mage on the left, 3×5 tree per style (bottom row open, rows open with level), details + Equip; weapon needs grey skills out; game keeps running. A sword/axe goes on the back while Fireball is equipped. See `docs/systems/ui.md` and `skills.md`.
 - **Step 2 started: test enemies + basic auto-combat, built and rendered; waiting for Jacob's test.** Crawler (one-shot, walk through) and Brute (blocks, three hits); auto-cleave in reach; hit flash, knockback, hit-stop, camera shake, gore and blood splats. Enemies don't attack yet. See `docs/systems/combat.md`.
 
+## In progress: skill theme brainstorm (nothing decided)
+
+Jacob wants the skills to start from the theme and steer away from the usual warrior/archer/mage stereotypes: a post-apocalyptic world where some tech remains, and most "magic" is lost tech that's used but not understood. Ideas so far (not confirmed, keep out of the design doc):
+
+- **Rule idea:** every power has a physical source (canister, implant, relic, graft from the tree). People give it folk names and rituals, so skills could have two names, the folk name and the real one. Example: Fireball = "The Burning Word", a palm ignition cell with a voice trigger that still works.
+- **Style ideas:** Scrapper (melee, salvaged industrial gear), Rigger (homemade ranged: nail guns, harpoons, tripwires), Liturgist (relic tech used through half-remembered command phrases sung like hymns), Grafter (grows weapons from biomass; Alien), Echo (calls back your past reborn selves; maybe Void), Martyr (spends their own body, since they come back).
+- **Open questions:** keep the rule? Which styles, and how many? Two names? The current three skills get re-skinned to fit.
+- **Before this:** I proposed XP/leveling, then a small Last Epoch-style tree per skill. That's parked until the theme is set.
+
 ## Next up
 
 1. Test the paper doll (keys 1–4, 6 cycles sword/axe/bow/bare hands), the skill picker (HUD Skills button), the cleave, Multishot and Fireball (Space, 5) and the enemy fights.
