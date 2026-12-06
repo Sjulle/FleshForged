@@ -5,7 +5,7 @@ render_mode unshaded;
 // pattern toward the camera so the character looks like it walks forward.
 uniform float offset = 0.0;
 uniform float tile_length = 2.0;
-uniform float path_half_width = 2.2;
+uniform float path_half_width = 30.0;
 uniform vec4 path_color : source_color = vec4(0.30, 0.12, 0.11, 1.0);
 uniform vec4 path_dark : source_color = vec4(0.22, 0.08, 0.08, 1.0);
 uniform vec4 side_color : source_color = vec4(0.10, 0.04, 0.05, 1.0);

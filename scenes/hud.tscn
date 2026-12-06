@@ -36,11 +36,8 @@ grow_horizontal = 2
 grow_vertical = 0
 theme_override_styles/panel = SubResource("Style_panel")
 
-[node name="Placeholder" type="Label" parent="BottomPanel"]
+[node name="Buttons" type="HBoxContainer" parent="BottomPanel"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.75, 0.6, 0.6, 1)
-theme_override_font_sizes/font_size = 28
-text = "Skills · Inventory · Menu
-(placeholder)"
-horizontal_alignment = 1
-vertical_alignment = 1
+size_flags_vertical = 4
+theme_override_constants/separation = 20
+alignment = 1
