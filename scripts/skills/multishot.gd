@@ -24,8 +24,3 @@ const PIERCE := 0
 const DAMAGE := 8.0
 ## Metres per second.
 const ARROW_SPEED := 22.0
-## Where the arrows leave, relative to the character's feet: where the raised
-## bow shows on screen (up and to the left of the head, seen from behind). The
-## character is a billboard leaning back with the camera, so its art sits higher
-## on screen than its true height: the point is a bit ahead and up to match.
-const LAUNCH_OFFSET := Vector3(-0.45, 1.8, -1.0)

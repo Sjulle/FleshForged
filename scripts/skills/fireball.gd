@@ -23,7 +23,3 @@ const SPEED := 12.0
 const DAMAGE := 20.0
 const SPLASH_DAMAGE := 10.0
 const SPLASH_RADIUS := 1.2
-## Where it leaves, relative to the character's feet: where the right hand shows
-## on screen mid-throw (up and to the right of the head, seen from behind; see
-## Multishot.LAUNCH_OFFSET about the billboard).
-const LAUNCH_OFFSET := Vector3(0.4, 1.8, -1.0)

@@ -29,15 +29,17 @@ vertical_alignment = 1
 
 [node name="BottomPanel" type="PanelContainer" parent="."]
 anchors_preset = 12
-anchor_top = 0.75
+anchor_top = 0.881
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 0
 theme_override_styles/panel = SubResource("Style_panel")
 
-[node name="Buttons" type="HBoxContainer" parent="BottomPanel"]
+[node name="Buttons" type="GridContainer" parent="BottomPanel"]
 layout_mode = 2
 size_flags_vertical = 4
-theme_override_constants/separation = 20
-alignment = 1
+size_flags_horizontal = 4
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
+columns = 2

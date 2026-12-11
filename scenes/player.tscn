@@ -1,7 +1,7 @@
 [gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
-[ext_resource type="Script" path="res://scripts/character/paper_doll.gd" id="2_doll"]
+[ext_resource type="Script" path="res://scripts/character/doll_3d.gd" id="2_doll"]
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_shadow"]
 size = Vector2(1.4, 0.9)
@@ -17,14 +17,14 @@ mesh = SubResource("PlaneMesh_shadow")
 billboard = 1
 alpha_cut = 1
 texture_filter = 0
-pixel_size = 0.01
+pixel_size = 0.04
 
 [node name="DollViewport" type="SubViewport" parent="."]
-disable_3d = true
+own_world_3d = true
 transparent_bg = true
 canvas_item_default_texture_filter = 0
-size = Vector2i(384, 384)
+size = Vector2i(96, 96)
 render_target_update_mode = 4
 
-[node name="PaperDoll" type="Node2D" parent="DollViewport"]
+[node name="Doll" type="Node3D" parent="DollViewport"]
 script = ExtResource("2_doll")

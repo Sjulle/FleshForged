@@ -151,6 +151,9 @@ static func body_parts(tone_index: int) -> Dictionary:
 	_rect(head, 10, 6, 1, 1, t.blush)
 	_rect(head, 21, 6, 1, 1, t.blush)
 	parts["head"] = _finish(head)
+	# Which tone, for the 3D doll (Doll3D.tone).
+	for part: String in parts:
+		(parts[part] as Texture2D).set_meta("tone", tone_index % SKIN_TONES.size())
 
 	return parts
 
@@ -186,9 +189,9 @@ static func test_gear() -> Dictionary:
 	_rect(sword, 26, 35, 2, 1, METAL_DARK)  # Pommel.
 
 	return {
-		"helmet": _finish(helmet),
-		"chest": _finish(chest),
-		"boots": _finish(boots),
+		"helmet": _tagged(_finish(helmet), "test_helmet"),
+		"chest": _tagged(_finish(chest), "test_chest"),
+		"boots": _tagged(_finish(boots), "test_boots"),
 		"main_hand": _finish(sword),
 	}
 
@@ -225,6 +228,7 @@ static func test_axe() -> Texture2D:
 	texture.set_meta("smear_tip", Vector2(-8, -32))
 	# On the back: head up over the left shoulder, grip at the right hip.
 	texture.set_meta("sheath", {"angle": -0.5, "at": Vector2(36, 46)})
+	texture.set_meta("model", "axe")  # The 3D doll's model (Doll3D.weapon).
 	return texture
 
 
@@ -254,22 +258,6 @@ static func test_bow() -> Texture2D:
 	texture.set_meta("string_top", Vector2(4, -13.5))
 	texture.set_meta("string_bottom", Vector2(4, 13.5))
 	return texture
-
-
-## A test cosmetic for the back slot: bony flesh wings.
-static func test_wings() -> Texture2D:
-	var img := _new_layer()
-	for mirror in [false, true]:
-		var root := _m(Vector2(11, 17), mirror)
-		var tip := _m(Vector2(-13, -11), mirror)
-		var low := _m(Vector2(-6, 25), mirror)
-		_fill_triangle(img, root, tip, low, FLESH)
-		_line(img, tip, low, FLESH_DARK)
-		_line(img, root, low, FLESH_DARK)
-		_line(img, tip, root.lerp(low, 0.5), FLESH_DARK)  # Finger bone shadow.
-		_line(img, root, tip, BONE)  # Top bone, two pixels thick.
-		_line(img, root + Vector2(0, 1), tip + Vector2(0, 1), BONE)
-	return _finish(img)
 
 
 # --- Drawing helpers (body coords) ---
@@ -355,3 +343,10 @@ static func _edge(p: Vector2, a: Vector2, b: Vector2) -> float:
 ## Mirrors a body-coord point across the body's centre line when asked.
 static func _m(p: Vector2, mirror: bool) -> Vector2:
 	return Vector2(31.0 - p.x, p.y) if mirror else p
+
+
+## Tags a texture with the 3D model the doll builds for it (meta "model", see
+## Doll3D.gear), until items carry their own 3D data.
+static func _tagged(texture: Texture2D, model: String) -> Texture2D:
+	texture.set_meta("model", model)
+	return texture

@@ -1,0 +1,9 @@
+# Icons from game-icons.net
+
+License: CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Credit needed in the game's credits.
+Downloaded white on transparent (`https://game-icons.net/icons/ffffff/transparent/1x1/<author>/<name>.svg`), unchanged.
+
+- Lorc: brain, eyeball, sunbeams, psychic-waves, sharp-lips, tooth, droplets, screaming, sonic-shout, third-eye, magic-swirl, dripping-goo, snowflake-1, snowflake-2, rune-stone, vortex, skull-crack, split-cross, broken-bone, bone-gnawer, icicles-aura, hourglass, open-book, book-cover, crystal-wand, fairy-wand, crystal-growth, frozen-orb, spiral-bloom, ink-swirl, drop, potion-ball, glass-heart, jawbone, fangs-circle, shieldcomb, bubble-field, armor-vest, muscle-up, heart-organ, fist, broadsword, battle-axe, strong, flat-hammer, checked-shield, spiked-armor, stopwatch, sprint, daggers, plain-dagger, pocket-bow, striking-arrows, fire-bowl, fire-ray, meat-hook, bleeding-wound, claw-slashes, ribcage, breastplate, mace-head, spiked-mace, barbed-spear, trident, crossed-swords, sword-clash, dodging, bubbling-flask, square-bottle, drink-me, poison-bottle, rosa-shield, wingfoot, shadow-follower, wind-slap, spinal-coil, pointy-sword, relic-blade, target-arrows, high-shot, arrow-flights, grab, hand, bowman, fast-arrow, broadhead-arrow, supersonic-arrow, arrow-cluster, run, footprint, boot-stomp, clockwork, sands-of-time, wolf-trap, fire-dash, burning-embers, crossed-bones, bone-knife, muscle-fat, visored-helm, gem-pendant, battered-axe, crested-helmet, gem-necklace, skull-in-jar
+- Delapouite: human-ear, nose-front, lungs, tongue, shoulder-armor, biceps, elbow-pad, liver, stomach, kidneys, bowels, thumb-up, bow-string, ring, quiver, achilles-heel, jump-across, fast-forward-button, knee-pad, kneeling, leg-armor, leg, leapfrog, high-kick, lasso, gauntlet, belt-armor
+- Skoll: fangs
+- Zeromancer: heart-plus

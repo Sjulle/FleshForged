@@ -186,6 +186,9 @@ var sheathed: bool = false:
 var cycles_per_second: float = 1.1
 ## 0..1: how high the body is in its bob right now (the Player shrinks the shadow).
 var lift: float = 0.0
+## 0..1: squeezing through a tight gap (Player sets it): shorter, slower steps,
+## shoulders hunched, arms pulled in tight, body turned a little.
+var squeeze: float = 0.0
 
 var _parts: Dictionary[String, Node2D] = {}
 var _rest: Dictionary[String, Vector2] = {}
@@ -215,6 +218,11 @@ var _right_free: bool = true  # Nothing in the right hand (bare hands or a bow).
 var _orb: Sprite2D
 var _orb_glow: Sprite2D
 var _smear_samples: Array = []  # [time, base, tip] in doll coordinates.
+var _vault_time: float = -1.0  # Seconds into the running vault (< 0 = none).
+var _vault_length: float = 0.6
+var _press_time: float = -1.0  # Seconds into the running press (< 0 = none).
+var _press_length: float = 0.8
+var _press_left: bool = false  # Pressing with the left hand.
 
 
 func _ready() -> void:
@@ -298,7 +306,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	_walk_weight = move_toward(_walk_weight, 1.0 if walking else 0.0, delta * 4.0)
 	if _walk_weight > 0.0:
-		_phase += delta * cycles_per_second
+		_phase += delta * cycles_per_second * (1.0 - 0.4 * squeeze)
 	var s := sin(TAU * _phase)
 	if walking and signf(s) != signf(_last_s) and _last_s != 0.0:
 		footstep.emit(-1 if _last_s > 0.0 else 1)  # The lifted foot just landed.
@@ -315,6 +323,14 @@ func _process(delta: float) -> void:
 			attack_hit.emit()
 		if _attack_time >= _attack.windup + _attack.strike + _attack.follow + _attack.recover:
 			_attack = {}
+	if _vault_time >= 0.0:
+		_vault_time += delta
+		if _vault_time >= _vault_length:
+			_vault_time = -1.0
+	if _press_time >= 0.0:
+		_press_time += delta
+		if _press_time >= _press_length:
+			_press_time = -1.0
 	_pose(delta)
 	_update_smear()
 
@@ -341,6 +357,27 @@ func play_shot(draw: float, hold: float, flick: float, recover: float, arrows: i
 	_nock_count = arrows
 	_start_attack({"kind": "shot", "windup": draw, "strike": hold, "follow": flick,
 			"recover": recover, "hit_at": 1.0})
+
+
+## Plays a vault over something low on the whole body, `duration` seconds:
+## crouch to spring, both legs tucked up with the arms thrown out for balance
+## in the air, a crouch on landing. (Player lifts the whole sprite in an arc.)
+## Attacks still play on top.
+func play_vault(duration: float) -> void:
+	_vault_time = 0.0
+	_vault_length = duration
+
+
+func is_vaulting() -> bool:
+	return _vault_time >= 0.0
+
+
+## Reaches out with the right hand and presses something in front (a chest's
+## panel): arm up and forward, a little lean in, then back.
+func play_press(duration: float, left: bool = false) -> void:
+	_press_time = 0.0
+	_press_length = duration
+	_press_left = left
 
 
 func _start_attack(timings: Dictionary) -> void:
@@ -415,13 +452,28 @@ func _pose(delta: float) -> void:
 	var ap: Dictionary = attack[1]
 	var impact: float = attack[2]
 
+	# Vault: vw = how tucked up (0 on the ground, 1 at the top of the jump);
+	# vcrouch = the spring at take-off and the crouch on landing.
+	var vw := 0.0
+	var vcrouch := 0.0
+	if _vault_time >= 0.0:
+		var vt := clampf(_vault_time / _vault_length, 0.0, 1.0)
+		vw = sin(PI * smoothstep(0.08, 0.92, vt))
+		vcrouch = exp(-pow(vt / 0.1, 2.0)) + 1.3 * exp(-pow((vt - 1.0) / 0.1, 2.0))
+	# Press: pw = how far the hand is out (0..1..0).
+	var pw := 0.0
+	if _press_time >= 0.0:
+		pw = sin(PI * clampf(_press_time / _press_length, 0.0, 1.0))
+
 	# Legs: the stepping leg lifts, the knee bends and the shin swings out and up.
-	var lift_l := maxf(0.0, legs_s) * w
-	var lift_r := maxf(0.0, -legs_s) * w
-	_set_part("thigh_left", Vector2(0, -1.6 * lift_l), -0.06 * lift_l, Vector2(1, 1.0 - 0.06 * lift_l))
-	_set_part("thigh_right", Vector2(0, -1.6 * lift_r), 0.06 * lift_r, Vector2(1, 1.0 - 0.06 * lift_r))
-	_set_part("shin_left", Vector2.ZERO, 0.28 * lift_l, Vector2(1, 1.0 - 0.16 * lift_l))
-	_set_part("shin_right", Vector2.ZERO, -0.28 * lift_r, Vector2(1, 1.0 - 0.16 * lift_r))
+	# Vaulting, both tuck up hard.
+	var short := 1.0 - 0.5 * squeeze  # Squeezing: shuffling steps.
+	var lift_l := lerpf(maxf(0.0, legs_s) * w * short, 1.0, vw)
+	var lift_r := lerpf(maxf(0.0, -legs_s) * w * short, 0.9, vw)
+	_set_part("thigh_left", Vector2(0, -1.6 * lift_l - 2.0 * vw), -0.06 * lift_l - 0.1 * vw, Vector2(1, 1.0 - 0.06 * lift_l - 0.1 * vw))
+	_set_part("thigh_right", Vector2(0, -1.6 * lift_r - 2.0 * vw), 0.06 * lift_r + 0.1 * vw, Vector2(1, 1.0 - 0.06 * lift_r - 0.1 * vw))
+	_set_part("shin_left", Vector2.ZERO, 0.28 * lift_l + 0.35 * vw, Vector2(1, 1.0 - 0.16 * lift_l - 0.15 * vw))
+	_set_part("shin_right", Vector2.ZERO, -0.28 * lift_r - 0.35 * vw, Vector2(1, 1.0 - 0.16 * lift_r - 0.15 * vw))
 
 	# Whole body: squash when a foot lands, a little stretch on the way up; the
 	# attack crouches into the wind-up, stretches through the strike and slams
@@ -429,16 +481,17 @@ func _pose(delta: float) -> void:
 	var bob := absf(torso_s)  # 0 when a foot lands, 1 mid-step.
 	var landing := pow(1.0 - bob, 4.0) * w
 	var rise := maxf(0.0, signf(torso_s) * torso_c) * w  # Body moving up.
-	var crouch := aw * float(ap.get("crouch", 0.0)) + impact
+	var crouch := aw * float(ap.get("crouch", 0.0)) + impact + 1.2 * vcrouch
 	_parts["body"].scale = Vector2(
-		1.0 + 0.05 * landing - 0.015 * rise + 0.04 * crouch,
-		1.0 - 0.07 * landing + 0.03 * rise - 0.07 * crouch)
-	lift = bob * w
+		(1.0 + 0.05 * landing - 0.015 * rise + 0.04 * crouch) * (1.0 - 0.08 * squeeze),
+		1.0 - 0.07 * landing + 0.03 * rise - 0.07 * crouch + 0.04 * vw)
+	lift = maxf(bob * w, vw)
 
-	# Torso: up mid-step, down on landing, sways toward the standing leg.
+	# Torso: up mid-step, down on landing, sways toward the standing leg; leans
+	# forward over the obstacle when vaulting.
 	var breathe := sin(TAU * 0.3 * _time) * (1.0 - w)
-	var torso_y := -1.6 * bob * w
-	var torso_rot := lerpf(0.05 * torso_s * w, ap.get("torso", 0.0), aw)
+	var torso_y := -1.6 * bob * w * short - 1.0 * vw + 1.0 * squeeze
+	var torso_rot := lerpf(0.05 * torso_s * w, ap.get("torso", 0.0), aw) + 0.1 * vw + 0.07 * squeeze
 	var torso_x := lerpf(0.6 * torso_s * w, ap.get("torso_x", 0.0), aw)
 	_set_part("torso", Vector2(torso_x, torso_y), torso_rot, Vector2(1, 1.0 + 0.02 * breathe))
 
@@ -449,15 +502,21 @@ func _pose(delta: float) -> void:
 	var fwd_l := maxf(0.0, -arms_s) * w
 	var fwd_r := maxf(0.0, arms_s) * w * (1.0 if free_r else 0.5) * (1.0 - aw)
 	var arm_rot := 0.1 * arms_s * w
-	var arm_l_rot := lerpf(arm_rot, ap.get("arm_l", 0.0), aw)
+	arm_rot *= 1.0 - 0.7 * squeeze  # Squeezing: arms pulled in, hardly swinging.
+	var arm_l_rot := lerpf(arm_rot, ap.get("arm_l", 0.0), aw) + 0.7 * vw * (1.0 - aw) - 0.14 * squeeze * (1.0 - aw)  # Thrown out for balance.
 	# The sword arm: springy while walking, driven exactly during an attack.
 	var arm_r_walk := _spring("arm_r", (1.0 if free_r else 0.5) * arm_rot, delta, 420.0, 22.0)
-	var arm_r_rot := lerpf(arm_r_walk, ap.get("arm_r", 0.0), aw)
+	var arm_r_rot := lerpf(arm_r_walk, ap.get("arm_r", 0.0), aw) - 0.45 * vw * (1.0 - aw) + 0.12 * squeeze * (1.0 - aw)
+	# Pressing: the arm on that side reaches forward.
+	var pw_r := 0.0 if _press_left else pw
+	var pw_l := pw if _press_left else 0.0
+	arm_r_rot = lerpf(arm_r_rot, -2.75, pw_r)
+	arm_l_rot = lerpf(arm_l_rot, 2.75, pw_l)
 	# Pointing forward (into the screen) an arm looks shorter.
-	var reach := aw * maxf(0.0, -cos(arm_r_rot))
-	var reach_l := aw * maxf(0.0, -cos(arm_l_rot))
-	_set_part("arm_left", Vector2(0, -1.5 * fwd_l), arm_l_rot, Vector2(1, 1.0 - 0.1 * fwd_l - 0.3 * reach_l))
-	_set_part("arm_right", Vector2(0, -1.5 * fwd_r), arm_r_rot, Vector2(1, 1.0 - 0.1 * fwd_r - 0.3 * reach))
+	var reach := maxf(aw, pw_r) * maxf(0.0, -cos(arm_r_rot))
+	var reach_l := maxf(aw, pw_l) * maxf(0.0, -cos(arm_l_rot))
+	_set_part("arm_left", Vector2(0, -1.5 * fwd_l - 0.8 * squeeze), arm_l_rot, Vector2(1, 1.0 - 0.1 * fwd_l - 0.3 * reach_l))
+	_set_part("arm_right", Vector2(0, -1.5 * fwd_r - 0.8 * squeeze), arm_r_rot, Vector2(1, 1.0 - 0.1 * fwd_r - 0.3 * reach))
 	# Holding a bow, the left elbow bends in less, so the bow doesn't swing across the hips.
 	var bend_l := 0.1 if _left_handed else 0.35
 	var fore_l_walk := _follow("forearm_left", -bend_l * fwd_l + torso_rot + arm_l_rot, torso_rot + arm_l_rot, delta)
@@ -469,6 +528,7 @@ func _pose(delta: float) -> void:
 	var carry_fore: float = -0.35 * fwd_r if free_r else (_carry.fore as float) + 0.25 * fwd_r
 	var fore_r_walk := _follow("forearm_right", carry_fore + torso_rot + arm_r_rot, torso_rot + arm_r_rot, delta)
 	var fore_r := lerpf(fore_r_walk, ap.get("fore_r", 0.0), aw)
+	fore_r = lerpf(fore_r, 0.1, pw_r)
 	var fore_r_short := lerpf(0.0 if free_r else 0.3, 0.25 * reach, aw)  # Reaching forward in the guard.
 	_set_part("forearm_left", Vector2.ZERO, fore_l, Vector2(1, 1.0 - 0.12 * fwd_l))
 	_set_part("forearm_right", Vector2.ZERO, fore_r, Vector2(1, 1.0 - 0.12 * fwd_r - fore_r_short))

@@ -12,10 +12,10 @@ material = SubResource("ShaderMaterial_ground")
 size = Vector2(160, 90)
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
-sky_top_color = Color(0.08, 0.03, 0.04, 1)
-sky_horizon_color = Color(0.2, 0.07, 0.07, 1)
-ground_bottom_color = Color(0.05, 0.02, 0.02, 1)
-ground_horizon_color = Color(0.2, 0.07, 0.07, 1)
+sky_top_color = Color(0.1, 0.08, 0.06, 1)
+sky_horizon_color = Color(0.24, 0.2, 0.15, 1)
+ground_bottom_color = Color(0.06, 0.05, 0.04, 1)
+ground_horizon_color = Color(0.24, 0.2, 0.15, 1)
 
 [sub_resource type="Sky" id="Sky_main"]
 sky_material = SubResource("Sky_mat")
@@ -24,7 +24,7 @@ sky_material = SubResource("Sky_mat")
 background_mode = 2
 sky = SubResource("Sky_main")
 ambient_light_source = 2
-ambient_light_color = Color(0.45, 0.3, 0.3, 1)
+ambient_light_color = Color(0.48, 0.42, 0.34, 1)
 ambient_light_energy = 0.6
 
 [node name="World" type="Node3D"]
@@ -35,7 +35,7 @@ environment = SubResource("Environment_main")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.5, 0.866025, 0, -0.866025, 0.5, 0, 10, 0)
-light_color = Color(1, 0.85, 0.8, 1)
+light_color = Color(1, 0.9, 0.75, 1)
 light_energy = 0.8
 
 [node name="Ground" type="MeshInstance3D" parent="."]

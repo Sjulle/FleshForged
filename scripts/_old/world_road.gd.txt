@@ -1,0 +1,756 @@
+class_name World
+extends Node3D
+## The 3D march. The character walks forward along the road through a world
+## that stays still, and the camera follows it (classic ARPG view, Jacob's pick:
+## 60° down, forward up the screen, the character in the middle). Scenery is
+## placed ahead in world space and removed once well behind. Ground coordinates
+## (`g`) are plain world z. Also spawns the test enemies and runs AutoCombat.
+
+signal distance_changed(meters: float)
+
+## Walking speed in metres per second.
+@export var march_speed: float = 2.5
+## Scenery spawns this far ahead of the character and is removed once this far
+## behind it (the camera sees about 24 m ahead and 10 m behind).
+@export var spawn_z: float = -70.0
+@export var despawn_z: float = 14.0
+## The camera: degrees down, metres from the character, horizontal field of view,
+## and how quickly it eases after the character (per second; higher = tighter).
+@export var camera_pitch: float = 60.0
+@export var camera_distance: float = 16.0
+@export var camera_fov: float = 45.0
+@export var camera_ease: float = 6.0
+## Metres between chances to place a scenery prop.
+@export var prop_spacing: float = 4.0
+## Chance that each spacing step places a prop beside the road.
+@export var prop_chance: float = 0.75
+## Share of those props that are broken machines (the rest are spine pipes).
+@export var machine_share: float = 0.3
+## Chance per spacing step of a loose oil spill on the concrete (a bare pool, or
+## a tipped barrel pouring into one).
+@export var spill_chance: float = 0.35
+## Chance per spacing step of loose cables on the floor (35% of them cross the road).
+@export var cable_chance: float = 0.45
+## Metres between big landmarks far out in the blood (giant skeleton, sunken building top).
+@export var landmark_gap_min: float = 30.0
+@export var landmark_gap_max: float = 50.0
+## Metres between things lying across the road that the character vaults over.
+@export var obstacle_gap_min: float = 25.0
+@export var obstacle_gap_max: float = 45.0
+## Metres between narrow sections (growth banks squeeze the road to ~3.5 m), and their length.
+@export var narrow_gap_min: float = 100.0
+@export var narrow_gap_max: float = 160.0
+@export var narrow_length_min: float = 12.0
+@export var narrow_length_max: float = 20.0
+## Metres between low mist patches rolling over the road, and their length.
+@export var mist_gap_min: float = 20.0
+@export var mist_gap_max: float = 45.0
+@export var mist_length_min: float = 10.0
+@export var mist_length_max: float = 22.0
+## Small ground clutter per spacing step (rubble, bone shards, flesh lumps, blisters); 1 = normal.
+@export var clutter_density: float = 1.0
+## How far (metres) the road bends left and right on normal stretches; 0 = straight.
+@export var road_wander: float = 1.0
+## Metres between road set pieces (for now only the shrine bulge).
+@export var setpiece_gap_min: float = 150.0
+@export var setpiece_gap_max: float = 250.0
+## Metres marched between enemy groups (random in this range).
+@export var enemy_gap_min: float = 8.0
+@export var enemy_gap_max: float = 15.0
+## Chance that an enemy is a Brute instead of a Crawler.
+@export var brute_chance: float = 0.3
+## How much flesh/goo growth covers the ground (0..1). Strongest next to the tree:
+## Act 1 Zone 1 is 1.0, later zones get less.
+@export_range(0.0, 1.0) var corruption: float = 1.0:
+	set(value):
+		corruption = value
+		if _ground_material != null:
+			_ground_material.set_shader_parameter("corruption", corruption)
+
+var distance: float = 0.0
+## Set by AutoCombat while an enemy blocks the road.
+var blocked: bool = false
+## Debug key 4.
+var debug_stopped: bool = false
+var marching: bool:
+	get:
+		return not blocked and not debug_stopped and _pause_time <= 0.0
+
+var _ground_material: ShaderMaterial
+var _mood_filter: ShaderMaterial
+var _next_prop_at: float = 0.0
+var _next_enemies_at: float = 0.0
+var _next_landmark_at: float = 0.0
+var _landmark_side: float = 1.0
+var _last_landmark: int = -1  # 0 skeleton, 1 ruin.
+## Debug: `-- --landmarks` = landmarks close together and nearer the road.
+var _forced_landmarks: bool = false
+var _rng := RandomNumberGenerator.new()
+## Debug: `-- --spine=<kind>` (tech, wired, bleeding, overgrown, cocoon) forces one kind.
+var _forced_spine: int = -1
+## Debug: `-- --machine` = only machines (and a spill every step).
+var _forced_machine: bool = false
+var _next_obstacle_at: float = 0.0
+var _next_narrow_at: float = 0.0
+var _next_mist_at: float = 0.0
+var _ash: AshField
+var _obstacles: Array[RoadObstacle] = []
+## The road's bends and width along its length (ground coordinates, z).
+var road: RoadShape
+var _road_samples := PackedVector3Array()
+var _path_offset: float = 0.0
+var _next_setpiece_at: float = 0.0
+## Things beside the road the player can tap (shrines, chests).
+var _tappables: Array[TapProp] = []
+## Seconds the march is paused for (the character stops at a chest).
+var _pause_time: float = 0.0
+## Stretches kept clear for set pieces (ground coordinates, far end / near end).
+var _reserved: Array[Vector2] = []
+## Debug: `-- --shrine` = shrines often, tapped by themselves.
+var _auto_tap: bool = false
+## Debug: `-- --shrine` / `-- --squeeze` = only that set piece, one right ahead.
+var _forced_setpiece: StringName = &""
+## Set pieces take turns (Jacob's order; more to come).
+const SETPIECES: Array[StringName] = [&"shrine", &"squeeze", &"vent", &"bend", &"chest", &"bridge"]
+var _setpiece_turn: int = 0
+## Ground coordinate of the giant vent's shaft (no ground clutter over the hole).
+var _hole_g: float = 100000.0
+## Ground coordinate of the bridge's blood river (no ground clutter over it).
+var _river_g: float = 100000.0
+## The bridge being crossed (the character's feet follow its sagging deck).
+var _bridge: BloodBridge
+## Where the camera is looking (eases after the character).
+var _cam_target := Vector3.ZERO
+
+@onready var _ground: MeshInstance3D = $Ground
+@onready var _scenery: Node3D = $Scenery
+@onready var _player: Player = $Player
+@onready var _camera: Camera3D = $Camera
+
+
+func _ready() -> void:
+	_rng.randomize()
+	road = RoadShape.new(_rng.randi())
+	road.wander = road_wander
+	_road_samples.resize(64)
+	# Debug: only Brutes when launched with `-- --brutes` (to test blocking).
+	if OS.is_debug_build() and "--brutes" in OS.get_cmdline_user_args():
+		brute_chance = 1.0
+	if OS.is_debug_build():
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--spine="):
+				_forced_spine = SpineProp.Kind.keys().find(arg.trim_prefix("--spine=").to_upper())
+			elif arg.begins_with("--cam="):  # Camera: pitch°, distance m, fov°.
+				var v := arg.trim_prefix("--cam=").split(",")
+				camera_pitch = float(v[0])
+				camera_distance = float(v[1]) if v.size() > 1 else camera_distance
+				camera_fov = float(v[2]) if v.size() > 2 else camera_fov
+			elif arg == "--machine":
+				_forced_machine = true
+			elif arg == "--landmarks":
+				_forced_landmarks = true
+				landmark_gap_min = 12.0
+				landmark_gap_max = 16.0
+			elif arg.begins_with("--mood="):  # Start with a mood preset (off, moody, dark).
+				Mood.current = maxi(0, Mood.Preset.keys().find(arg.trim_prefix("--mood=").to_upper())) as Mood.Preset
+			elif arg == "--mist":  # Mist patches close together.
+				mist_gap_min = 8.0
+				mist_gap_max = 12.0
+			elif arg == "--obstacles":  # Something to vault over every 8–12 m.
+				obstacle_gap_min = 8.0
+				obstacle_gap_max = 12.0
+			elif arg.begins_with("--wander="):  # Road bend size in metres (0 = straight).
+				road.wander = float(arg.trim_prefix("--wander="))
+			elif arg == "--shrine":  # A shrine right ahead, then every 60-80 m; tapped by itself.
+				_auto_tap = true
+				_forced_setpiece = &"shrine"
+				setpiece_gap_min = 60.0
+				setpiece_gap_max = 80.0
+			elif arg == "--squeeze":  # A tech squeeze right ahead, then every 60-80 m.
+				_forced_setpiece = &"squeeze"
+				setpiece_gap_min = 60.0
+				setpiece_gap_max = 80.0
+			elif arg == "--vent":  # A giant vent right ahead, then every 60-80 m.
+				_forced_setpiece = &"vent"
+				setpiece_gap_min = 60.0
+				setpiece_gap_max = 80.0
+			elif arg == "--bend":  # A big bend right ahead, then every 90-100 m.
+				_forced_setpiece = &"bend"
+				setpiece_gap_min = 90.0
+				setpiece_gap_max = 100.0
+			elif arg == "--chest":  # A tech chest right ahead, then every 60-80 m; tapped by itself.
+				_forced_setpiece = &"chest"
+				_auto_tap = true
+				setpiece_gap_min = 60.0
+				setpiece_gap_max = 80.0
+			elif arg == "--bridge":  # A bridge right ahead, then every 60-80 m.
+				_forced_setpiece = &"bridge"
+				setpiece_gap_min = 60.0
+				setpiece_gap_max = 80.0
+			elif arg == "--narrow":  # A narrow section right ahead, and often.
+				narrow_gap_min = 40.0
+				narrow_gap_max = 50.0
+	# Footstep dust, arrows and fireballs go into the scenery (world space).
+	_player.ground = _scenery
+	_ground_material = _ground.mesh.surface_get_material(0) as ShaderMaterial
+	_ground_material.set_shader_parameter("corruption", corruption)
+	_make_mood_filter()
+	_ash = AshField.new()
+	add_child(_ash)
+	_update_road()
+	_setpiece_turn = _rng.randi() % SETPIECES.size()
+	if _forced_setpiece != &"":
+		_spawn_setpiece(-30.0)
+	_next_setpiece_at = _rng.randf_range(setpiece_gap_min, setpiece_gap_max) * (1.0 if _forced_setpiece != &"" else 0.5)
+	Mood.apply(Mood.current, ($WorldEnvironment as WorldEnvironment).environment, _mood_filter)
+	_place_player()
+	_update_camera(0.0, true)
+
+	# Fill the road ahead so the first frame isn't empty.
+	var z := despawn_z
+	while z > spawn_z:
+		_spawn_props(z)
+		z -= prop_spacing
+	_landmark_side = -1.0 if _rng.randf() < 0.5 else 1.0
+	z = -_rng.randf_range(25.0, 40.0)  # One landmark already in view.
+	while z > spawn_z:
+		_spawn_landmark(z)
+		z -= _rng.randf_range(landmark_gap_min, landmark_gap_max)
+	_next_landmark_at = spawn_z - z
+	if narrow_gap_min < 100.0:  # Debug --narrow: one right ahead.
+		_spawn_narrow(-26.0, 20.0)
+	_next_narrow_at = _rng.randf_range(narrow_gap_min, narrow_gap_max) * 0.5
+	z = -_rng.randf_range(obstacle_gap_min * 0.6, obstacle_gap_max * 0.6)
+	while z > spawn_z:
+		if not _reserved_at(z):
+			_spawn_obstacle(z)
+		z -= _rng.randf_range(obstacle_gap_min, obstacle_gap_max)
+	_next_obstacle_at = spawn_z - z
+	z = -_rng.randf_range(5.0, 20.0)
+	while z > spawn_z:
+		_spawn_mist(z)
+		z -= _rng.randf_range(mist_gap_min, mist_gap_max)
+	_next_mist_at = spawn_z - z
+	z = -14.0  # First enemies a few seconds ahead.
+	while z > spawn_z:
+		if not _reserved_at(z):
+			_spawn_enemy_group(z)
+		z -= _rng.randf_range(enemy_gap_min, enemy_gap_max)
+	_next_enemies_at = spawn_z - z  # The next group would stand that far past the far end.
+
+	var combat := AutoCombat.new()
+	combat.world = self
+	combat.player = _player
+	combat.camera = _camera
+	add_child(combat)
+
+
+func _process(delta: float) -> void:
+	Heartbeat.advance(delta)
+	_player.walking = marching
+	_pause_time = maxf(_pause_time - delta, 0.0)
+	_update_camera(delta)
+	if not marching:
+		return
+	# Slower through a squeeze (the character hunches and shuffles).
+	var speed := road.speed_at(-distance)
+	_player.squeeze = road.squeeze_at(-distance)
+	var step := march_speed * speed * delta
+	distance += step
+	_place_player()
+	var far := spawn_z - distance  # Where new scenery goes (world z).
+
+	for prop in _scenery.get_children():
+		var node := prop as Node3D
+		if node.position.z + distance > despawn_z and not node is ShrineTentacle and not node is BloodBridge:
+			node.queue_free()
+
+	_next_prop_at -= step
+	if _next_prop_at <= 0.0:
+		_spawn_props(far)
+		_next_prop_at += prop_spacing
+
+	_next_landmark_at -= step
+	if _next_landmark_at <= 0.0:
+		if _reserved_at(far):
+			_next_landmark_at = 5.0  # Not inside a set piece (the bone wall spans the world).
+		else:
+			_spawn_landmark(far)
+			_next_landmark_at += _rng.randf_range(landmark_gap_min, landmark_gap_max)
+
+	_next_obstacle_at -= step
+	if _next_obstacle_at <= 0.0:
+		if _enemy_near(far, 3.0) or _reserved_at(far):
+			_next_obstacle_at = 3.0  # Not under an enemy; a little further on.
+		else:
+			_spawn_obstacle(far)
+			_next_obstacle_at += _rng.randf_range(obstacle_gap_min, obstacle_gap_max)
+
+	_ash.advance(step)
+	_update_road()
+	_next_mist_at -= step
+	if _next_mist_at <= 0.0:
+		_spawn_mist(far)
+		_next_mist_at += _rng.randf_range(mist_gap_min, mist_gap_max)
+
+	_next_narrow_at -= step
+	if _next_narrow_at <= 0.0:
+		var length := _rng.randf_range(narrow_length_min, narrow_length_max)
+		_spawn_narrow(far - length * 0.5, length)
+		_next_narrow_at += _rng.randf_range(narrow_gap_min, narrow_gap_max)
+
+	_next_setpiece_at -= step
+	if _next_setpiece_at <= 0.0:
+		_spawn_setpiece(far - 12.0)
+		_next_setpiece_at += _rng.randf_range(setpiece_gap_min, setpiece_gap_max)
+	_update_tappables()
+
+	_next_enemies_at -= step
+	if _next_enemies_at <= 0.0:
+		if _reserved_at(far):
+			_next_enemies_at = 3.0  # Not in a set piece; a little further on.
+		else:
+			_spawn_enemy_group(far)
+			_next_enemies_at += _rng.randf_range(enemy_gap_min, enemy_gap_max)
+
+	_check_vaults()
+	distance_changed.emit(distance)
+
+
+## The character stands on the road's path where it has marched to (on the
+## bridge's sagging deck when crossing one); the light follows it.
+func _place_player() -> void:
+	var g := -distance
+	var y := 0.0
+	var covered := false
+	if is_instance_valid(_bridge):
+		var on := g - _bridge.position.z
+		y = _bridge.deck_height(on)
+		covered = _bridge.covers(on)
+	_player.position = Vector3(road.path_at(g), y, g)
+	_player.covered = covered
+	Mood.set_focus(Vector3(_player.position.x, 0, g))
+
+
+## The camera eases after the character, looking down at it from behind
+## (`camera_pitch` degrees, `camera_distance` metres); the ground plane follows
+## it (the ground's pattern is in world space, so it stays put).
+func _update_camera(delta: float, snap: bool = false) -> void:
+	var at := Vector3(_player.position.x, 0, _player.position.z)
+	_cam_target = at if snap else _cam_target.lerp(at, 1.0 - exp(-camera_ease * delta))
+	var pitch := deg_to_rad(camera_pitch)
+	var look := _cam_target + Vector3(0, 0.6, 0)
+	_camera.position = look + Vector3(0, sin(pitch), cos(pitch)) * camera_distance
+	_camera.fov = camera_fov
+	_camera.look_at(look, Vector3.UP)
+	_ground.position.x = _cam_target.x
+	_ground.position.z = _cam_target.z
+
+## Vault over anything across the road as it reaches the feet: the middle of the
+## jump lands on it (the march keeps its speed).
+func _check_vaults() -> void:
+	var lead := march_speed * Player.VAULT_TIME * 0.5 + 0.35  # A touch early: the take-off crouch.
+	for obstacle in _obstacles.duplicate():
+		if not is_instance_valid(obstacle) or obstacle.is_queued_for_deletion():
+			_obstacles.erase(obstacle)
+			continue
+		if not obstacle.vaulted and obstacle.position.z + obstacle.centre_z() + distance > -lead:
+			obstacle.vaulted = true
+			_player.vault()
+
+
+## Keep the road's bookkeeping trimmed, move the ash with the character, and
+## send the road's shape round the character to the ground shader.
+func _update_road() -> void:
+	var g_player := -distance
+	road.prune(g_player)
+	_reserved = _reserved.filter(func(r: Vector2) -> bool: return r.x < g_player + 15.0)
+	var path := road.path_at(g_player)
+	_ash.shift(_path_offset - path)  # The flakes stay put in the world while their box follows.
+	_path_offset = path
+	_ash.position = Vector3(path, 0, g_player)
+	for i in _road_samples.size():
+		_road_samples[i] = road.sample(12.0 - i * 1.5 - distance)
+	_ground_material.set_shader_parameter("road", _road_samples)
+	_ground_material.set_shader_parameter("road_z", g_player)
+
+
+## The road's centre at world z.
+func _centre(z: float) -> float:
+	return road.centre_at(z)
+
+
+## A spot beside the road at `z`: `side` (-1/1) times `out` metres from the
+## centre on a normal stretch, closer where the road is narrower.
+func _beside(z: float, side: float, out: float) -> float:
+	var g := z
+	return road.centre_at(g) + side * maxf(out + road.inner_at(g) - RoadShape.INNER, 0.5)
+
+
+## Is scenery position `z` inside a stretch kept clear for a set piece
+## (`shrink` metres in from each end)?
+func _reserved_at(z: float, shrink: float = 0.0) -> bool:
+	var g := z
+	for r in _reserved:
+		if g > r.x + shrink and g < r.y - shrink:
+			return true
+	return false
+
+
+## The next set piece (or the forced one), centred on `z`.
+func _spawn_setpiece(z: float) -> void:
+	var kind := _forced_setpiece
+	if kind == &"":
+		kind = SETPIECES[_setpiece_turn % SETPIECES.size()]
+		_setpiece_turn += 1
+	match kind:
+		&"shrine":
+			_spawn_shrine(z)
+		&"squeeze":
+			_spawn_squeeze(z)
+		&"vent":
+			_spawn_vent(z)
+		&"bend":
+			_spawn_bend(z - 20.0)
+		&"chest":
+			_spawn_chest(z)
+		&"bridge":
+			_spawn_bridge(z)
+
+
+## A big bend centred on `z`: the road swings far out to one side in a long
+## round arc (~70 m) and back, round a blood lake where it used to run. Nothing
+## special for now (Jacob): later in the run a big thing will rise from the lake.
+func _spawn_bend(z: float) -> void:
+	var g := z
+	var side := -1.0 if _rng.randf() < 0.5 else 1.0
+	var x := road.centre_at(g) - side * 1.0
+	road.add_swerve(g - 35.0, g + 35.0, side, 14.0, 30.0)
+	_ground_material.set_shader_parameter("lake", Vector4(x, g, 9.5, 18.0))
+
+
+## The giant vent centred on `z`: the road swerves round a huge round shaft in
+## the ground (the ground shader leaves a hole for it) that breathes smoke.
+func _spawn_vent(z: float) -> void:
+	var g := z
+	var side := -1.0 if _rng.randf() < 0.5 else 1.0
+	var x := road.centre_at(g) - side * 0.5
+	road.add_swerve(g - 20.0, g + 20.0, side, 7.5)
+	_reserved.append(Vector2(g - 22.0, g + 22.0))
+	_hole_g = g
+	_ground_material.set_shader_parameter("hole", Vector3(x, g, GiantVent.RADIUS))
+	var vent := GiantVent.new()
+	vent.setup(_rng.randi())
+	vent.position = Vector3(x, 0, z)
+	vent.gusted.connect(func(at: Vector3) -> void: _ash.gust(at, 9.0, 3.0))
+	_scenery.add_child(vent)
+
+
+## A bridge centred on `z`: a river of blood across the whole world (the ground
+## shader leaves it open), the road narrowing and running dead straight onto an
+## old steel bridge over it; the march slows a little on the deck.
+func _spawn_bridge(z: float) -> void:
+	var g := z
+	var reach := BloodBridge.RIVER_HALF + BloodBridge.LAND
+	road.add_straight(g - reach - 5.0, g + reach + 5.0)
+	road.add_narrow(g - reach - 2.0, g + reach + 2.0)
+	road.add_slow(g - reach, g + reach, 0.8)
+	_reserved.append(Vector2(g - reach - 8.0, g + reach + 8.0))
+	_river_g = g
+	_ground_material.set_shader_parameter("river", Vector2(g, BloodBridge.RIVER_HALF))
+	var bridge := BloodBridge.new()
+	bridge.setup(_rng.randi(), -1.0 if _rng.randf() < 0.5 else 1.0)
+	bridge.position = Vector3(road.centre_at(g), 0, z)
+	_scenery.add_child(bridge)
+	_bridge = bridge
+
+
+## A squeeze centred on `z`: a giant bone-and-rock wall across the world with one
+## narrow cleft the character squeezes through at half speed (the path steps over to it).
+func _spawn_squeeze(z: float) -> void:
+	var g := z
+	var shift := _rng.randf_range(-0.6, 0.6)
+	road.add_squeeze(g - BoneWall.DEPTH * 0.5, g + BoneWall.DEPTH * 0.5, shift)
+	_reserved.append(Vector2(g - 14.0, g + 14.0))
+	var gate := BoneWall.new()
+	gate.setup(_rng.randi(), shift)
+	gate.position = Vector3(road.centre_at(g), 0, z)
+	_scenery.add_child(gate)
+
+
+## A shrine set piece centred on `z`: the road bulges out to one side and a
+## shrine (vending machine) stands in the bulge, turned toward the road and the
+## approaching character. The stretch is kept clear of enemies and obstacles.
+func _spawn_shrine(z: float) -> void:
+	var shrine := ShrineProp.new()
+	shrine.setup(_bulge_side(), _rng.randi(), ShrineBuffs.random(_rng))
+	_place_in_bulge(shrine, z, 4.8, 1.25)
+
+
+## A tech chest set piece centred on `z`: like the shrine, a bulge with a chest in it.
+func _spawn_chest(z: float) -> void:
+	var chest := TechChest.new()
+	chest.setup(_bulge_side(), _rng.randi())
+	chest.opened.connect(func() -> void: pass)  # Loot drops here once loot exists.
+	_place_in_bulge(chest, z, 4.6, 1.2)
+
+
+func _bulge_side() -> float:
+	return -1.0 if _rng.randf() < 0.5 else 1.0
+
+
+## The road bulges 4 m out on the prop's side round `z`; the prop stands `out`
+## metres from the path in it, turned toward the road and the approaching character.
+func _place_in_bulge(prop: TapProp, z: float, out: float, size: float) -> void:
+	var g := z
+	road.add_bulge(g - 11.0, g + 11.0, prop.side, 4.0)
+	_reserved.append(Vector2(g - 14.0, g + 14.0))
+	prop.position = Vector3(road.path_at(g) + prop.side * out, 0, z)
+	prop.rotation.y = -prop.side * 0.75
+	prop.scale = Vector3.ONE * size
+	_scenery.add_child(prop)
+	_tappables.append(prop)
+
+
+## Can this be tapped now? Only while it's far enough ahead for the character
+## to walk over to it smoothly.
+func _can_tap(prop: TapProp) -> bool:
+	var ahead := prop.position.z + distance  # Relative to the character.
+	return not prop.tapped and not prop.used and ahead < -9.0 and ahead > -45.0
+
+
+## Each frame: blink the things that can be tapped; when the character that
+## tapped one gets there, the shrine strikes / the chest opens.
+func _update_tappables() -> void:
+	for prop in _tappables.duplicate():
+		if not is_instance_valid(prop) or prop.is_queued_for_deletion():
+			_tappables.erase(prop)
+			continue
+		var can := _can_tap(prop)
+		prop.set_hint(can)
+		if _auto_tap and can and prop.position.z + distance > -14.0:
+			_tap(prop)
+		if prop.tapped and not prop.used and prop.position.z + distance > prop.arrive_z():
+			if prop is ShrineProp:
+				_strike(prop as ShrineProp)
+			elif prop is TechChest:
+				_open_chest(prop as TechChest)
+
+
+## A tap on the screen: walk to the thing under it, if any.
+func _try_tap(at: Vector2) -> void:
+	for prop in _tappables:
+		if not is_instance_valid(prop) or not _can_tap(prop):
+			continue
+		var top := _camera.unproject_position(prop.tap_point() + Vector3(0, 0.5, 0))
+		var foot := _camera.unproject_position(prop.global_position)
+		# Anywhere on it, with some room around it (fingers are big).
+		var rect := Rect2(Vector2(minf(top.x, foot.x), top.y), Vector2(absf(top.x - foot.x), foot.y - top.y)).grow(70.0)
+		if rect.has_point(at):
+			_tap(prop)
+			return
+
+
+## The character steps out of the road to stand in front of it, then back.
+func _tap(prop: TapProp) -> void:
+	prop.tapped = true
+	prop.set_hint(false)
+	var stop := prop.position.z + 0.9
+	var target := prop.position.x - prop.side * prop.stand_off()
+	road.add_detour(stop, prop.side, prop.side * (target - road.path_at(stop)))
+
+
+## The character stops at the chest, presses its panel, and it opens.
+func _open_chest(chest: TechChest) -> void:
+	chest.used = true
+	_pause_time = 1.4
+	_player.press(0.8, chest.side < 0.0)
+	get_tree().create_timer(0.35).timeout.connect(chest.open)
+
+
+## The shrine's tentacle shoots into the character: the buff when it hits.
+func _strike(shrine: ShrineProp) -> void:
+	shrine.spend()
+	var tentacle := ShrineTentacle.new()
+	tentacle.shrine = shrine
+	tentacle.player = _player
+	var buff := shrine.buff
+	var side := shrine.side
+	var on_hit := func() -> void:
+		_player.add_buff(buff)
+		_player.jolt(-side)
+		FX.spawn_gore(_scenery, _player.global_position + ShrineTentacle.CHEST, 0.4)
+	tentacle.struck.connect(on_hit)
+	_scenery.add_child(tentacle)
+
+
+## A patch of low mist rolling over the road, centred on `z`.
+func _spawn_mist(z: float) -> void:
+	var mist := MistPatch.new()
+	mist.setup(_rng.randf_range(mist_length_min, mist_length_max), _rng.randf_range(0.55, 0.85))
+	mist.position = Vector3(_centre(z) + _rng.randf_range(-3.0, 3.0), 0, z)
+	_scenery.add_child(mist)
+
+
+## Something lying across the road to vault over.
+func _spawn_obstacle(z: float) -> void:
+	var obstacle := RoadObstacle.new()
+	obstacle.setup(_rng.randi())
+	obstacle.position = Vector3(_centre(z), 0, z)
+	_scenery.add_child(obstacle)
+	_obstacles.append(obstacle)
+
+
+## A narrow section centred on `z`, `length` long: a bank of meat on each side
+## and the ground's growth closing in to match.
+func _spawn_narrow(z: float, length: float) -> void:
+	for side in [-1.0, 1.0]:
+		var wall := GrowthWall.new()
+		wall.setup(side, _rng.randi(), length, _rng.randf_range(1.6, 2.0))
+		wall.position = Vector3(_centre(z), 0, z)
+		_scenery.add_child(wall)
+	road.add_narrow(z - length * 0.5, z + length * 0.5)
+
+
+## Is the road narrowed at `z` (world)?
+func _is_narrow(z: float) -> bool:
+	return road.inner_at(z) < RoadShape.INNER - 0.1
+
+
+func _enemy_near(z: float, within: float) -> bool:
+	for node in _scenery.get_children():
+		if node is Enemy and absf((node as Node3D).position.z - z) < within:
+			return true
+	return false
+
+
+## The Rootway's scenery: biomechanical spine pipes and broken machines in the
+## growth beside the road (the middle lane stays clear for enemies), and loose
+## oil spills on the concrete.
+func _spawn_props(z: float) -> void:
+	if absf(z - _hole_g) < GiantVent.RADIUS + 7.0:
+		return  # Over the giant vent's hole.
+	if absf(z - _river_g) < BloodBridge.RIVER_HALF + 1.0:
+		return  # Over the blood river.
+	var clutter := ClutterPatch.new()
+	clutter.setup(_rng.randi(), prop_spacing, clutter_density)
+	clutter.position = Vector3(_centre(z), 0, z)
+	_scenery.add_child(clutter)
+	if _reserved_at(z, 9.0):
+		return  # Right by a shrine: only the small clutter.
+	if _rng.randf() < cable_chance:
+		var cable := FloorCable.new()
+		cable.setup(-1.0 if _rng.randf() < 0.5 else 1.0, _rng.randi(), _rng.randf() < 0.35)
+		cable.position = Vector3(_centre(z), 0, z + _rng.randf_range(-1.5, 1.5))
+		_scenery.add_child(cable)
+	if _forced_machine or _rng.randf() < spill_chance:
+		_spawn_spill(z - prop_spacing * 0.5)
+	if not _forced_machine and _rng.randf() > prop_chance:
+		return
+	var side := -1.0 if _rng.randf() < 0.5 else 1.0
+	var prop: Node3D
+	if _forced_machine or (_forced_spine < 0 and _rng.randf() < machine_share):
+		var machine := MachineProp.new()
+		machine.setup(side, _rng.randi(), corruption)
+		machine.position = Vector3(_beside(z, side, _rng.randf_range(2.8, 5.5)), 0, z + _rng.randf_range(-1.0, 1.0))
+		prop = machine
+	else:
+		var pipe := SpineProp.new()
+		var kind: SpineProp.Kind = SpineProp.pick_kind(_rng, corruption) if _forced_spine < 0 else _forced_spine as SpineProp.Kind
+		pipe.setup(side, _rng.randi(), kind)
+		pipe.position = Vector3(_beside(z, side, _rng.randf_range(2.6, 6.0)), 0, z + _rng.randf_range(-1.0, 1.0))
+		prop = pipe
+	prop.rotation.y = _rng.randf_range(-0.35, 0.35)
+	_scenery.add_child(prop)
+
+
+## A big landmark far out in the blood, on alternating sides; the kind rarely
+## repeats twice in a row.
+func _spawn_landmark(z: float) -> void:
+	var kind := _rng.randi() % 2
+	if kind == _last_landmark and _rng.randf() < 0.75:
+		kind = 1 - kind
+	_last_landmark = kind
+	var side := _landmark_side
+	_landmark_side = -_landmark_side
+	var landmark: Node3D
+	if kind == 0:
+		var skeleton := GiantSkeleton.new()
+		skeleton.setup(side, _rng.randi())
+		landmark = skeleton
+	else:
+		var ruin := RuinProp.new()
+		ruin.setup(side, _rng.randi())
+		landmark = ruin
+	var near := 9.0 if _forced_landmarks else 12.0
+	landmark.position = Vector3(_centre(z) + side * _rng.randf_range(near, near + 8.0), 0, z)
+	landmark.rotation.y = _rng.randf_range(-0.4, 0.4)
+	_scenery.add_child(landmark)
+
+
+## A loose oil spill: a bare pool (may sit near the lane; it's just a stain), or
+## a tipped barrel pouring into one, further out.
+func _spawn_spill(z: float) -> void:
+	var side := -1.0 if _rng.randf() < 0.5 else 1.0
+	var spill: Node3D
+	if _rng.randf() < 0.4:
+		var barrel := MachineProp.new()
+		barrel.setup(side, _rng.randi(), corruption, MachineProp.Shape.BARREL)
+		barrel.position = Vector3(_beside(z, side, _rng.randf_range(2.2, 4.5)), 0, z)
+		spill = barrel
+	else:
+		var size := Vector2(_rng.randf_range(1.2, 3.2), _rng.randf_range(1.0, 2.4))
+		spill = OilPool.new(size, _rng.randf() * 97.0)
+		spill.position = Vector3(_beside(z, side, _rng.randf_range(0.8, 4.5)), spill.position.y, z)
+	_scenery.add_child(spill)
+
+
+## 1–3 enemies near the middle of the road, spread out a little.
+func _spawn_enemy_group(z: float) -> void:
+	# Never on top of something across the road: move the group past it.
+	for obstacle in _obstacles:
+		if is_instance_valid(obstacle) and absf(obstacle.position.z + obstacle.centre_z() - z) < 3.0:
+			z = obstacle.position.z + obstacle.centre_z() - 3.5
+	# In a narrow section, fewer and closer together (the banks are ~1.8 m out).
+	var narrow := _is_narrow(z)
+	var count := _rng.randi_range(1, 2 if narrow else 3)
+	var spread := 1.1 if narrow else 1.6
+	for i in count:
+		var enemy := Enemy.new()
+		enemy.setup(Enemy.Kind.BRUTE if _rng.randf() < brute_chance else Enemy.Kind.CRAWLER)
+		var x := (i - (count - 1) * 0.5) * spread + _rng.randf_range(-0.3, 0.3)
+		enemy.position = Vector3(road.path_at(z) + x, 0, z + _rng.randf_range(-1.2, 1.2))
+		_scenery.add_child(enemy)
+
+
+## The full-screen mood filter over the 3D view (canvas layer 0, under the HUD).
+func _make_mood_filter() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 0
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mood_filter = ShaderMaterial.new()
+	_mood_filter.shader = preload("res://shaders/mood_filter.gdshader")
+	rect.material = _mood_filter
+	layer.add_child(rect)
+
+
+## Debug: 4 = stop/start the march (the character eases into standing and
+## breathes); 7 = next mood preset (off, moody, dark).
+func _unhandled_input(event: InputEvent) -> void:
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+		_try_tap(click.position)
+	if not OS.is_debug_build():
+		return
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	if key.keycode == KEY_4:
+		debug_stopped = not debug_stopped
+	elif key.keycode == KEY_7:
+		var next := (Mood.current + 1) % Mood.Preset.size()
+		Mood.apply(next as Mood.Preset, ($WorldEnvironment as WorldEnvironment).environment, _mood_filter)
+		print("Mood: ", Mood.Preset.keys()[next])

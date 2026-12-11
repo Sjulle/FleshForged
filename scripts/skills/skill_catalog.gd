@@ -1,11 +1,12 @@
 class_name SkillCatalog
 extends RefCounted
-## Every skill, by play style. Each style's tree is a 3 x 5 grid; empty spots are
+## Every skill, by attribute (the design doc: you start classless, skills go
+## by STR, DEX, INT; fire is DEX). Each attribute's tree is a 3 x 5 grid; empty spots are
 ## future skills (shown as "?"). Stat lines come from the skills' own numbers,
 ## so they stay in step.
 
-## Play styles, in the order the picker shows them: [id, name].
-const STYLES := [[&"warrior", "Warrior"], [&"archer", "Archer"], [&"mage", "Mage"]]
+## Attributes (picker tabs; were Warrior, Archer, Mage), in order: [id, name].
+const STYLES := [[&"str", "STR"], [&"dex", "DEX"], [&"int", "INT"]]
 const COLUMNS := 3
 const ROWS := 5
 ## Player level that opens each row (row 0 = bottom). Placeholder numbers.
@@ -17,18 +18,78 @@ static var _skills: Array[SkillData] = []
 static func all() -> Array[SkillData]:
 	if _skills.is_empty():
 		_skills = [
-			_make(&"cleave", "Cleave", &"warrior", 0, 1, SkillData.Weapon.MELEE,
+			_make(&"cleave", "Cleave", &"str", 0, 1, SkillData.Weapon.MELEE,
 				"A wide sweep that hits everything in an arc in front of you.",
 				["Damage %d" % Cleave.DAMAGE, "Range %.1f m, %d° arc" % [Cleave.RANGE, Cleave.ARC_DEGREES]]),
-			_make(&"multishot", "Multishot", &"archer", 0, 1, SkillData.Weapon.BOW,
+			_make(&"multishot", "Multishot", &"dex", 0, 1, SkillData.Weapon.BOW,
 				"Draw and loose a fan of arrows at the nearest enemy. Each arrow stops at the first enemy it hits.",
 				["%d arrows, %d damage each" % [Multishot.ARROWS, Multishot.DAMAGE], "Range %d m" % Multishot.RANGE]),
-			_make(&"fireball", "Fireball", &"mage", 0, 1, SkillData.Weapon.ANY,
+			_make(&"fireball", "Fireball", &"dex", 0, 2, SkillData.Weapon.ANY,
 				"Throw a ball of fire that bursts on the first enemy it hits, burning everything close by.",
 				["Damage %d, %d splash within %.1f m" % [Fireball.DAMAGE, Fireball.SPLASH_DAMAGE, Fireball.SPLASH_RADIUS],
 					"Range %d m" % Fireball.RANGE]),
+			_make(&"echo_rune", "Echo Rune", &"int", 0, 1, SkillData.Weapon.ANY,
+				"Support. Carve a rune into the ground where the fight is. While it lasts, it echoes your main skill from where it lies.",
+				["Echoes at %d%% damage" % roundi(EchoRune.DAMAGE_SHARE * 100.0),
+					"%d s or %d echoes, range %d m" % [EchoRune.DURATION, EchoRune.ECHOES, EchoRune.RANGE]]),
+			_make(&"life_flask", "Life Flask", &"dex", 0, 0, SkillData.Weapon.ANY,
+				"Support. Kills drain their blood into the flask. When it is full and your life falls under half, you drink it.",
+				["Heals %d life over %d s" % [LifeFlask.HEAL, LifeFlask.HEAL_TIME],
+					"Fills %d%% per kill" % roundi(LifeFlask.FILL_PER_KILL * 100.0)]),
+		]
+		find(&"echo_rune").support = true
+		find(&"life_flask").support = true
+		find(&"life_flask").info = [
+			["Heal", "%d life" % LifeFlask.HEAL],
+			["Over", _secs(LifeFlask.HEAL_TIME)],
+			["Fills per kill", "%d%%" % roundi(LifeFlask.FILL_PER_KILL * 100.0)],
+			["Drinks under", "%d%% life" % roundi(LifeFlask.DRINK_BELOW * 100.0)],
+			["Buffs last", _secs(LifeFlask.BUFF_TIME)],
+		]
+		find(&"echo_rune").info = [
+			["Echo damage", "%d%%" % roundi(EchoRune.DAMAGE_SHARE * 100.0)],
+			["Lasts", "%d s" % EchoRune.DURATION],
+			["Echoes", "%d" % EchoRune.ECHOES],
+			["Echo range", "%d m" % EchoRune.RANGE],
+			["Carve", _secs(EchoRune.CARVE + EchoRune.RECOVER)],
+		]
+		find(&"cleave").info = [
+			["Damage", "%d" % Cleave.DAMAGE],
+			["Range", "%.1f m" % Cleave.RANGE],
+			["Arc", "%d°" % Cleave.ARC_DEGREES],
+			["Wind-up", _secs(Cleave.WINDUP)],
+			["Swing", _secs(Cleave.STRIKE + Cleave.FOLLOW)],
+			["Recovery", _secs(Cleave.RECOVER)],
+			["Attack time", _secs(Cleave.WINDUP + Cleave.STRIKE + Cleave.FOLLOW + Cleave.RECOVER)],
+		]
+		find(&"multishot").info = [
+			["Arrows", "%d" % Multishot.ARROWS],
+			["Damage per arrow", "%d" % Multishot.DAMAGE],
+			["Spread", "%d°" % Multishot.SPREAD_DEGREES],
+			["Pierce", "%d" % Multishot.PIERCE],
+			["Range", "%d m" % Multishot.RANGE],
+			["Aim cone", "%d°" % Multishot.CONE_DEGREES],
+			["Arrow speed", "%d m/s" % Multishot.ARROW_SPEED],
+			["Draw", _secs(Multishot.DRAW + Multishot.HOLD)],
+			["Recovery", _secs(Multishot.FLICK + Multishot.RECOVER)],
+			["Attack time", _secs(Multishot.DRAW + Multishot.HOLD + Multishot.FLICK + Multishot.RECOVER)],
+		]
+		find(&"fireball").info = [
+			["Damage", "%d" % Fireball.DAMAGE],
+			["Splash damage", "%d" % Fireball.SPLASH_DAMAGE],
+			["Splash radius", "%.1f m" % Fireball.SPLASH_RADIUS],
+			["Range", "%d m" % Fireball.RANGE],
+			["Aim cone", "%d°" % Fireball.CONE_DEGREES],
+			["Speed", "%d m/s" % Fireball.SPEED],
+			["Cast", _secs(Fireball.GATHER + Fireball.THROW)],
+			["Recovery", _secs(Fireball.FOLLOW + Fireball.RECOVER)],
+			["Cast time", _secs(Fireball.GATHER + Fireball.THROW + Fireball.FOLLOW + Fireball.RECOVER)],
 		]
 	return _skills
+
+
+static func _secs(t: float) -> String:
+	return "%.2f s" % t
 
 
 static func find(id: StringName) -> SkillData:

@@ -30,3 +30,51 @@ window/handheld/orientation=1
 textures/canvas_textures/default_texture_filter=0
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+
+[shader_globals]
+
+beat_time={
+"type": "float",
+"value": 0.0
+}
+light_center={
+"type": "vec3",
+"value": Vector3(0, 0, -1.5)
+}
+light_range={
+"type": "vec2",
+"value": Vector2(3, 16)
+}
+light_ambient={
+"type": "float",
+"value": 1.0
+}
+light_stretch={
+"type": "float",
+"value": 0.5
+}
+fog_tint={
+"type": "color",
+"value": Color(0.24, 0.2, 0.15, 1)
+}
+light_map={
+"type": "sampler2D",
+"value": ""
+}
+light_map_rect={
+"type": "vec4",
+"value": Vector4(-32, -32, 64, 0)
+}
+detail_level={
+"type": "float",
+"value": 1.0
+}
+light_haze={
+"type": "float",
+"value": 0.0
+}
+fog_range={
+"type": "vec2",
+"value": Vector2(34, 46)
+}

@@ -17,17 +17,34 @@ const TRAIL_LENGTH := 1.0
 const MAX_FLIGHT := 14.0
 ## Seconds a missed arrow stays stuck in the ground.
 const STUCK_TIME := 1.2
+## Multishot tree: Point Blank (most extra damage, right at the bow), Bone
+## Splinters (metres), Ricochet (metres), Homing (metres it looks, degrees
+## either side, turn in radians a second, extra flight).
+const POINT_BLANK := 0.4
+const SPLINTER_RADIUS := 2.0
+const RICOCHET_RANGE := 6.0
+const HOMING_RANGE := 8.0
+const HOMING_CONE := 60.0
+const HOMING_TURN := 5.0
+const HOMING_EXTRA := 4.0
 
 static var _meshes: Array = []  # [shaft, head, fletching, trail] with materials.
 
 var velocity: Vector3 = Vector3.FORWARD
 var damage: float = 8.0
 var pierce: int = 0
+## Multishot's numbers and big nodes (MultishotTree.numbers); empty = none.
+var mods: Dictionary = {}
+## Where it was loosed from (world): Point Blank hits harder close to it.
+var origin: Vector3
+## Rain of Arrows: dropping from the sky; it only hits once low enough.
+var falling: bool = false
 
 var _flown: float = 0.0
 var _stuck: float = -1.0  # Seconds left stuck in the ground; < 0 = flying.
 var _already_hit: Array[Enemy] = []
 var _trail: MeshInstance3D
+var _bounces: int = 1  # Ricochet.
 
 
 func _ready() -> void:
@@ -52,6 +69,8 @@ func _process(delta: float) -> void:
 		if _stuck < 0.0:
 			queue_free()
 		return
+	if mods.get("homing", false) and not falling:
+		_home(delta)
 	var from := position
 	position += velocity * delta
 	_flown += velocity.length() * delta
@@ -60,21 +79,108 @@ func _process(delta: float) -> void:
 		var enemy := node as Enemy
 		if enemy.hp <= 0.0 or enemy in _already_hit or enemy.get_parent() != get_parent():
 			continue
+		if falling and position.y > enemy.radius * 2.0 + 0.4:
+			continue
 		if flat_distance(enemy.position, from, position) > enemy.radius:
 			continue
 		_already_hit.append(enemy)
-		enemy.take_hit(damage, Vector3(velocity.x, 0, velocity.z).normalized())
-		FX.spawn_gore(get_parent() as Node3D, Vector3(position.x, maxf(position.y, 0.3), position.z), 0.35)
-		hit.emit(enemy)
-		if pierce <= 0:
+		_strike(enemy)
+		if pierce > 0:
+			pierce -= 1
+		elif mods.get("ricochet", false) and _bounces > 0 and _bounce():
+			_bounces -= 1
+			return
+		else:
 			queue_free()
 			return
-		pierce -= 1
 	if position.y <= 0.02:
 		position.y = 0.02 + LENGTH * 0.3  # Head buried, tail up.
 		_stuck = STUCK_TIME
-	elif _flown > MAX_FLIGHT:
+	elif _flown > MAX_FLIGHT + (HOMING_EXTRA if mods.get("homing", false) else 0.0):
 		queue_free()
+
+
+## One hit, with the tree's big nodes.
+func _strike(enemy: Enemy) -> void:
+	var amount := damage
+	if mods.get("point_blank", false):
+		var gap := Vector2(enemy.global_position.x - origin.x, enemy.global_position.z - origin.z).length()
+		amount *= 1.0 + POINT_BLANK * (1.0 - clampf(gap / float(mods.get("range", 9.0)), 0.0, 1.0))
+	var push := Vector3(velocity.x, 0, velocity.z)
+	enemy.take_hit(amount, push.normalized() if push.length() > 0.01 else Vector3.ZERO)
+	FX.spawn_gore(get_parent() as Node3D, Vector3(position.x, maxf(position.y, 0.3), position.z), 0.35)
+	Sfx.play(&"arrow_hit", global_position)
+	if enemy.hp > 0.0:
+		if mods.get("fire_arrows", false):
+			enemy.ignite(amount * 0.5 / 3.0, 3.0)
+		if mods.get("barbed", false):
+			enemy.bleed(amount * 0.4 / 3.0, 3.0)
+		if mods.get("pinning", false):
+			enemy.slow(0.5, 1.0)
+	elif mods.get("bone_splinters", false):
+		_splinters(enemy, amount * 0.5)
+	hit.emit(enemy)
+
+
+## Bone Splinters: the kill bursts and hurts what stands close.
+func _splinters(dead: Enemy, amount: float) -> void:
+	var at := dead.position + Vector3(0, dead.radius, 0)
+	FX.spawn_gore(get_parent() as Node3D, at, 0.8)
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var other := node as Enemy
+		if other == dead or other.hp <= 0.0 or other.get_parent() != get_parent():
+			continue
+		var away := other.position - dead.position
+		away.y = 0.0
+		if away.length() - other.radius <= SPLINTER_RADIUS:
+			other.take_hit(amount, away.normalized() if away.length() > 0.01 else Vector3.ZERO)
+
+
+## Ricochet: turns toward the nearest enemy not hit yet within reach. Returns
+## whether there was one.
+func _bounce() -> bool:
+	var best: Enemy = null
+	var best_d := RICOCHET_RANGE
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var enemy := node as Enemy
+		if enemy.hp <= 0.0 or enemy in _already_hit or enemy.get_parent() != get_parent():
+			continue
+		var d := Vector2(enemy.position.x - position.x, enemy.position.z - position.z).length()
+		if d < best_d:
+			best_d = d
+			best = enemy
+	if best == null:
+		return false
+	var aim := best.position + Vector3(0, best.radius, 0) - position
+	velocity = aim.normalized() * velocity.length()
+	_flown = 0.0
+	_face(velocity)
+	return true
+
+
+## Homing: the flat heading turns toward the nearest enemy ahead.
+func _home(delta: float) -> void:
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if flat.length() < 0.01:
+		return
+	var best: Enemy = null
+	var best_d := HOMING_RANGE
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var enemy := node as Enemy
+		if enemy.hp <= 0.0 or enemy in _already_hit or enemy.get_parent() != get_parent():
+			continue
+		var to := enemy.position - position
+		to.y = 0.0
+		if to.length() < best_d and flat.angle_to(to) < deg_to_rad(HOMING_CONE):
+			best_d = to.length()
+			best = enemy
+	if best == null:
+		return
+	var to := best.position - position
+	to.y = 0.0
+	var turn := clampf(flat.signed_angle_to(to, Vector3.UP), -HOMING_TURN * delta, HOMING_TURN * delta)
+	velocity = velocity.rotated(Vector3.UP, turn)
+	_face(velocity)
 
 
 ## The streak only reaches back as far as the arrow has flown.

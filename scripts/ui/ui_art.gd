@@ -20,59 +20,25 @@ const SLASH_DIM := Color(0.85, 0.55, 0.45)
 static var _cache: Dictionary = {}
 
 
-## The icon for a play style (&"warrior", &"archer", &"mage") or a skill id
+## The icon for an attribute tab (&"str", &"dex", &"int") or a skill id
 ## (&"cleave", &"multishot", &"fireball"), or &"lock". Null if there is none.
 static func icon(id: StringName) -> Texture2D:
 	if _cache.has(id):
 		return _cache[id]
 	var img: Image = null
 	match id:
-		&"warrior":
-			img = _sword()
-		&"archer":
-			img = _bow()
-		&"mage", &"fireball":
-			_cache[id] = FX.fireball_texture()
+		&"str", &"dex", &"int", &"cleave", &"multishot", &"fireball", &"echo_rune", &"life_flask":  # Painted (SkillIcons).
+			_cache[id] = SkillIcons.icon(id)
 			return _cache[id]
-		&"cleave":
-			img = _slash()
-		&"multishot":
-			img = _arrows()
 		&"lock":
 			img = _lock()
 	if img == null:
 		return null
 	_outline(img)
+	# Blown up 4x crisp here, so they stay sharp in the smooth (linear) UI.
+	img.resize(SIZE * 4, SIZE * 4, Image.INTERPOLATE_NEAREST)
 	_cache[id] = ImageTexture.create_from_image(img)
 	return _cache[id]
-
-
-static func _sword() -> Image:
-	var img := _blank()
-	for i in 10:  # Blade, tip at the top right.
-		_px(img, 4 + i, 11 - i, BLADE)
-		_px(img, 5 + i, 11 - i, BLADE_LIGHT)
-	_line(img, Vector2i(2, 9), Vector2i(6, 13), GUARD)  # Crossguard.
-	_line(img, Vector2i(2, 13), Vector2i(3, 12), WOOD)  # Grip.
-	_px(img, 1, 14, METAL_DARK)  # Pommel.
-	return img
-
-
-static func _bow() -> Image:
-	var img := _blank()
-	for y in range(1, 15):  # Limbs bulge left; tips at the right.
-		var c := (y - 7.5) / 6.5
-		var x := roundi(4.0 + 5.0 * c * c)
-		_px(img, x, y, WOOD)
-		_px(img, x + 1, y, WOOD_LIGHT)
-	_line(img, Vector2i(10, 1), Vector2i(10, 14), STRING)
-	_line(img, Vector2i(2, 8), Vector2i(13, 8), WOOD_LIGHT)  # Nocked arrow.
-	_px(img, 14, 8, METAL)
-	_px(img, 13, 7, METAL)
-	_px(img, 13, 9, METAL)
-	_px(img, 1, 7, FLETCH)
-	_px(img, 1, 9, FLETCH)
-	return img
 
 
 static func _slash() -> Image:
