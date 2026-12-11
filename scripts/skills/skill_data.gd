@@ -20,6 +20,9 @@ enum Weapon { ANY, MELEE, BOW }
 ## A support skill (Jacob: a second slot beside the main skill, one for now;
 ## support skills will spend support points).
 @export var support: bool = false
+## Mana paid when it starts (Jacob: every skill costs mana, spells about double;
+## SkillCatalog.ATTACK_COST / SPELL_COST). Echoes and extra projectiles are free.
+@export var mana_cost: float = 0.0
 ## Short stat lines (one-line summary).
 @export var stats: PackedStringArray
 ## Every number, for the picker's Info overlay: [label, value] pairs.

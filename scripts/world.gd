@@ -548,6 +548,17 @@ func _on_player_died() -> void:
 		dying = false)
 
 
+## An item dropped from the inventory (Hud.item_dropped; Jacob: gear and body
+## parts): tossed out by the character's feet like loot, its glow, name and
+## beam, but marked so it's never picked up (LootDrop.dropped). It fades like
+## any unpicked drop (LootDrop.LIFETIME, or when the zone ends).
+func drop_item(item: ItemData) -> void:
+	if _player == null:
+		return
+	var drop := LootDrop.spawn(_scenery, _scenery.to_local(_player.global_position), item, self, _player)
+	drop.dropped = true
+
+
 ## A kill's XP: a small glowing wisp rises from the corpse and flies into the
 ## character; the XP counts when it arrives.
 func _xp_wisp(from: Vector3, amount: float) -> void:

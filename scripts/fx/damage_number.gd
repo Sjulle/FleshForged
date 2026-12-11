@@ -9,7 +9,7 @@ extends Label3D
 ## character: red for life lost, blue for force field lost.
 ## Enemy.take_hit spawns them (`spawn`).
 
-enum Style { PHYSICAL, FIRE, KILL, HURT, SHIELD, EVADE }
+enum Style { PHYSICAL, FIRE, KILL, HURT, SHIELD, EVADE, COLD }
 
 const COLORS := {
 	Style.PHYSICAL: Color(0.93, 0.88, 0.78),
@@ -18,6 +18,7 @@ const COLORS := {
 	Style.HURT: Color(1.0, 0.3, 0.25),  # Life the character lost.
 	Style.SHIELD: Color(0.45, 0.8, 1.0),  # Force field the character lost.
 	Style.EVADE: Color(0.8, 0.85, 0.75),  # A dodged hit (Player evasion).
+	Style.COLD: Color(0.72, 0.94, 1.0),  # Cold (Frost Bloom): paler than the force field.
 }
 const OUTLINE := Color(0.05, 0.01, 0.01)
 const FONT_SIZE := 64

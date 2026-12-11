@@ -46,7 +46,8 @@ const FLAMES := [Vector2(62, 37), Vector2(108, 63), Vector2(558, 37), Vector2(51
 var view: InventoryView
 var backdrop: ColorRect
 
-var _pointer := Vector2(-1, -1)  # Layout units; (-1, -1) = none yet.
+const NO_POINTER := Vector2(-99999, -99999)
+var _pointer := NO_POINTER  # Layout units (may be left of 0: the drop zone).
 var _down := false  # The finger / left button is down.
 var _down_at := Vector2.ZERO  # Where it went down (screen pixels).
 var _dragging := false
@@ -144,6 +145,18 @@ func landed(item: ItemData, at: Rect2) -> void:
 		_blood(at, 20)
 	else:
 		_sparks(at, 18)
+		_dust(at)
+
+
+## Let go on the drop zone: it falls out of the inventory (blood for flesh, dust
+## and sparks for gear) where it was let go.
+func dropped(item: ItemData) -> void:
+	var s := Vector2(item.size) * CELL
+	var at := Rect2(_pointer - s * 0.5, s)
+	if item.is_body_part():
+		_blood(at, 14)
+	else:
+		_sparks(at, 10)
 		_dust(at)
 
 
@@ -423,10 +436,12 @@ func _paint_fx(layer: Layer) -> void:
 			layer.draw_circle(p.p, p.size + 1.2, Color(0.08, 0.0, 0.0, 0.9))
 			layer.draw_circle(p.p, p.size, Color(0.72, 0.06, 0.06))
 			layer.draw_circle(p.p - Vector2(p.size, p.size) * 0.3, p.size * 0.35, Color(1.0, 0.6, 0.55, 0.8))
+	if view.held != null:
+		_paint_drop_zone(layer)
 	var ft := _time - _flash_at
 	if ft < 0.3:
 		layer.draw_rect(_flash_rect, Color(0.9, 0.1, 0.1, 0.35 * (1.0 - ft / 0.3)))
-	if view.held != null and _pointer.x >= 0:
+	if view.held != null and _pointer != NO_POINTER:
 		var r := _held_rect()
 		layer.draw_rect(Rect2(r.position + Vector2(8, 14), r.size).grow(-4), Color(0, 0, 0, 0.35))
 
@@ -440,7 +455,7 @@ func _held_rect() -> Rect2:
 
 
 func _paint_held(layer: Layer) -> void:
-	if view.held == null or _pointer.x < 0:
+	if view.held == null or _pointer == NO_POINTER:
 		return
 	var held := view.held
 	var r := _held_rect()
@@ -531,3 +546,38 @@ func _paint_wax(layer: Layer) -> void:
 		layer.draw_line(centre + Vector2(side * s.x * 0.22, -s.y * 0.28), at, Color(0.8, 0.74, 0.58, 0.5 * fade), 1.6)
 		layer.draw_circle(at, 2.2, Color(0.86, 0.8, 0.64, fade))
 		layer.draw_circle(at - Vector2(0.6, 0.7), 0.8, Color(1.0, 0.96, 0.85, fade))
+
+
+# --- Drop zone ----------------------------------------------------------------
+
+## The drop zone on screen (layout units): from the canvas' left edge to just
+## left of the slots, down to the backpack (InventoryView.DROP_ZONE).
+func _drop_zone_rect() -> Rect2:
+	var left := minf(to_layout(Vector2.ZERO).x, -4.0)
+	var right := InventoryView.DROP_ZONE.end.x - 2.0
+	return Rect2(left, 6.0, right - left, InventoryView.DROP_ZONE.end.y - 12.0)
+
+
+## While an item is held: a dark red strip down the left edge, "DROP" written
+## down it over falling chevrons; brighter, its edge throbbing, with the item over it.
+func _paint_drop_zone(layer: Layer) -> void:
+	var r := _drop_zone_rect()
+	var over: bool = view.target_at(_pointer).get("kind") == "drop"
+	var pulse := 0.5 + 0.5 * sin(_time * 7.0)
+	layer.draw_rect(r, Color(0.16, 0.01, 0.01, 0.92 if over else 0.72))
+	var edge := Color(0.85, 0.12, 0.08, (0.75 + 0.25 * pulse) if over else 0.45)
+	layer.draw_line(Vector2(r.end.x, r.position.y), r.end, edge, 3.0 if over else 2.0)
+	var font := UiFonts.header()
+	var size := 26
+	var cx := r.end.x - 17.0
+	var top := r.get_center().y - 90.0
+	var ink := Color(0.95, 0.75, 0.6) if over else Color(0.75, 0.45, 0.38)
+	for i in 4:
+		var ch := "DROP"[i]
+		var w := font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		layer.draw_string(font, Vector2(cx - w * 0.5, top + i * 32.0), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, ink)
+	for k in 3:  # Chevrons falling down.
+		var y := top + 120.0 + fmod(_time * 30.0 + k * 22.0, 66.0)
+		var a := ink
+		a.a *= 1.0 - fmod(_time * 30.0 + k * 22.0, 66.0) / 66.0
+		layer.draw_polyline(PackedVector2Array([Vector2(cx - 9, y), Vector2(cx, y + 9), Vector2(cx + 9, y)]), a, 3.0)

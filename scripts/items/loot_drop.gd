@@ -10,6 +10,8 @@ extends Node3D
 ## flies into the character and goes into the backpack. No
 ## room: it stays, its name says "backpack full". Unpicked drops fade after
 ## LIFETIME seconds (or when the zone ends).
+## Dropped by the player from the inventory (`dropped`, World.drop_item; Jacob:
+## gear and body parts): it lies there the same way but is never picked up.
 
 const LIFETIME := 90.0
 const PICKUP_RANGE := 22.0
@@ -23,6 +25,8 @@ static var _glow_tex: Texture2D
 var item: ItemData
 var world: World
 var player: Player
+## Dropped by the player: never picked up again.
+var dropped := false
 
 var _age := 0.0
 var _landed := false
@@ -123,6 +127,8 @@ func _process(delta: float) -> void:
 		var fade := create_tween()
 		fade.tween_property(self, "scale", Vector3(1, 0.01, 1), 0.6)
 		fade.tween_callback(queue_free)
+		return
+	if dropped:
 		return
 	_rest -= delta
 	if _rest > 0.0 or world == null or player == null or player.dead or not world.is_moving_on():

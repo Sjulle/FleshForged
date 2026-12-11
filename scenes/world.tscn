@@ -1,15 +1,8 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene format=3 uid="uid://cx4nfjtchsxi5"]
 
-[ext_resource type="Script" path="res://scripts/world.gd" id="1_world"]
-[ext_resource type="Shader" path="res://shaders/scrolling_ground.gdshader" id="2_ground"]
-[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="3_player"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
-shader = ExtResource("2_ground")
-
-[sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
-material = SubResource("ShaderMaterial_ground")
-size = Vector2(160, 90)
+[ext_resource type="Script" uid="uid://bch0jotkytbs2" path="res://scripts/world.gd" id="1_world"]
+[ext_resource type="Shader" uid="uid://dvxoe20aokryg" path="res://shaders/scrolling_ground.gdshader" id="2_ground"]
+[ext_resource type="PackedScene" uid="uid://d1xf5mqtr5837" path="res://scenes/player.tscn" id="3_player"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_top_color = Color(0.1, 0.08, 0.06, 1)
@@ -27,26 +20,61 @@ ambient_light_source = 2
 ambient_light_color = Color(0.48, 0.42, 0.34, 1)
 ambient_light_energy = 0.6
 
-[node name="World" type="Node3D"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
+render_priority = 0
+shader = ExtResource("2_ground")
+shader_parameter/offset = 0.0
+shader_parameter/corruption = 1.0
+shader_parameter/pixels_per_metre = 1000.0
+shader_parameter/road = PackedVector3Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/path_offset = 0.0
+shader_parameter/road_z = 0.0
+shader_parameter/hole = Vector3(0, 100000, 0)
+shader_parameter/lake = Vector4(0, 100000, 1, 1)
+shader_parameter/river = Vector2(100000, 0)
+shader_parameter/bone_light = Color(0.45, 0.39, 0.29, 1)
+shader_parameter/bone_mid = Color(0.35, 0.3, 0.22, 1)
+shader_parameter/bone_dark = Color(0.25, 0.21, 0.16, 1)
+shader_parameter/seam_color = Color(0.15, 0.12, 0.09, 1)
+shader_parameter/paint_color = Color(0.52, 0.47, 0.36, 1)
+shader_parameter/flesh_shine = Color(0.86, 0.66, 0.58, 1)
+shader_parameter/flesh_light = Color(0.66, 0.42, 0.34, 1)
+shader_parameter/flesh_mid = Color(0.48, 0.25, 0.21, 1)
+shader_parameter/flesh_dark = Color(0.3, 0.12, 0.11, 1)
+shader_parameter/flesh_deep = Color(0.17, 0.06, 0.06, 1)
+shader_parameter/vein_color = Color(0.28, 0.1, 0.18, 1)
+shader_parameter/blood_bright = Color(0.78, 0.1, 0.08, 1)
+shader_parameter/blood_color = Color(0.42, 0.03, 0.04, 1)
+shader_parameter/blood_deep = Color(0.2, 0.01, 0.02, 1)
+shader_parameter/blood_sheen = Color(0.8, 0.42, 0.38, 1)
+shader_parameter/node_glow = Color(0.45, 0.95, 0.88, 1)
+shader_parameter/fog_start = 22.0
+shader_parameter/fog_end = 70.0
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
+material = SubResource("ShaderMaterial_ground")
+size = Vector2(160, 90)
+
+[node name="World" type="Node3D" unique_id=2113738714]
 script = ExtResource("1_world")
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1746871439]
 environment = SubResource("Environment_main")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=659581918]
 transform = Transform3D(1, 0, 0, 0, 0.5, 0.866025, 0, -0.866025, 0.5, 0, 10, 0)
 light_color = Color(1, 0.9, 0.75, 1)
 light_energy = 0.8
 
-[node name="Ground" type="MeshInstance3D" parent="."]
+[node name="Ground" type="MeshInstance3D" parent="." unique_id=371094181]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -35)
 mesh = SubResource("PlaneMesh_ground")
 
-[node name="Scenery" type="Node3D" parent="."]
+[node name="Scenery" type="Node3D" parent="." unique_id=1726715387]
 
-[node name="Player" parent="." instance=ExtResource("3_player")]
+[node name="Player" parent="." unique_id=1790067111 instance=ExtResource("3_player")]
 
-[node name="Camera" type="Camera3D" parent="."]
+[node name="Camera" type="Camera3D" parent="." unique_id=2062093614]
 transform = Transform3D(1, 0, 0, 0, 0.707107, 0.707107, 0, -0.707107, 0.707107, 0, 9, 3.8)
 keep_aspect = 0
 fov = 55.0

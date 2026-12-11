@@ -7,10 +7,15 @@ extends Control
 ## thing back). Bottom: the item you hold or last touched.
 ## Drag an item to move it (Jacob: tap-to-pick-up clashed with double-tap):
 ## let go on a cell or a slot to put it there; on one other item they swap;
-## anywhere else, or refused, it goes back. Tap to read an item, double-tap
-## to wear it or take it off. The game keeps running (design doc). Logic from ProjectWorldscar (ItemData, InventoryGrid, Equipment).
+## anywhere else, or refused, it goes back. Let go on the left edge (the drop
+## zone, DROP_ZONE, shown while dragging) to drop it on the ground (Jacob:
+## gear and body parts; the character never picks it up again). Tap to read
+## an item, double-tap to wear it or take it off. The game keeps running
+## (design doc). Logic from ProjectWorldscar (ItemData, InventoryGrid, Equipment).
 
 signal closed
+## An item let go on the drop zone: it goes on the ground (Hud -> World.drop_item).
+signal item_dropped(item: ItemData)
 
 const BONE := SkillTreeView.BONE
 const DIM := SkillTreeView.DIM
@@ -24,6 +29,9 @@ const LAYOUT_SIZE := Vector2(620, 845)
 const GRID_ORIGIN := Vector2(10, 600)
 const CELL := 60.0
 const DOUBLE_TAP := 0.35  # Seconds.
+## The drop zone (layout units): the strip left of the doll's slots, down to
+## the backpack, and out past the left edge (anything left of x 0 counts too).
+const DROP_ZONE := Rect2(-600, 0, 636, 585)
 const GEAR := 0
 const BODY := 1
 
@@ -72,6 +80,7 @@ var _last_time := -9.0
 var _press := {}  # Where the finger went down (a target), until it lets go.
 var _drag_from := {}  # Where the dragged item came from (held_from at pick-up).
 var _warning := ""  # Why the last move was refused (shown in red below).
+var _dropped_note := ""  # "Dropped <name>" after a drop, until the next touch.
 var _empty_slot := ""  # An empty slot tapped (named below).
 
 static var _icons := {}
@@ -301,11 +310,13 @@ func pack_for(item: ItemData) -> InventoryGrid:
 
 
 ## What is at a layout point: {kind = "slot", id} on the doll, {kind = "cell",
-## cell} on the backpack, or {} (nothing).
+## cell} on the backpack, {kind = "drop"} on the drop zone, or {} (nothing).
 func target_at(p: Vector2) -> Dictionary:
 	for s in doll().slots:
 		if (s.rect as Rect2).has_point(p):
 			return {kind = "slot", id = s.id}
+	if p.x < 0.0 or DROP_ZONE.has_point(p):
+		return {kind = "drop"}
 	var cell := Vector2i(((p - GRID_ORIGIN) / CELL).floor())
 	if cell.x >= 0 and cell.y >= 0 and cell.x < pack().width and cell.y < pack().height:
 		return {kind = "cell", cell = cell}
@@ -314,6 +325,7 @@ func target_at(p: Vector2) -> Dictionary:
 
 ## The finger (or mouse button) goes down on a target (see `target_at`).
 func press(target: Dictionary) -> void:
+	_dropped_note = ""
 	_press = target
 
 
@@ -392,6 +404,9 @@ func _item_at(target: Dictionary) -> ItemData:
 func _drop(target: Dictionary) -> void:
 	_last_target = target
 	_last_key = ""  # A drop is never half a double-tap.
+	if target.get("kind") == "drop":
+		_drop_to_ground()
+		return
 	if target.get("kind") == "cell":
 		_drop_in_grid(target.cell)
 	elif target.get("kind") == "slot":
@@ -400,6 +415,24 @@ func _drop(target: Dictionary) -> void:
 		held_from = _drag_from
 		stow()
 	_drag_from = {}
+	_refresh()
+
+
+## Let go on the drop zone: the held item leaves the inventory and goes on the
+## ground by the character (World.drop_item; never picked up again). It was
+## already out of its slot or backpack since it was picked up.
+func _drop_to_ground() -> void:
+	var item := held
+	held = null
+	held_from = {}
+	_drag_from = {}
+	selected = null
+	_warning = ""
+	_dropped_note = "Dropped " + item.display_name
+	Sfx.play(&"gore" if item.is_body_part() else &"arrow_hit")
+	if is_node_ready():
+		_canvas.dropped(item)
+	item_dropped.emit(item)
 	_refresh()
 
 
@@ -618,10 +651,13 @@ func _refresh() -> void:
 		_hint.text = ""
 	else:
 		_show_item(item)
-	_hint.visible = _warning != ""  # Only a refused move's reason (Jacob: no help text).
+	_hint.visible = _warning != "" or _dropped_note != ""  # Only a refused move's reason (Jacob: no help text). Or "Dropped ...".
 	if _warning != "":
 		_hint.text = _warning
 		_hint.add_theme_color_override("font_color", BAD)
+	elif _dropped_note != "":
+		_hint.text = _dropped_note
+		_hint.add_theme_color_override("font_color", DIM)
 	var tint := item.get_rarity_color() if item != null else DIM
 	_plate_style.bg_color = Color(tint.darkened(0.84), 0.95)
 	_plate_style.border_color = Color(tint, 0.75)

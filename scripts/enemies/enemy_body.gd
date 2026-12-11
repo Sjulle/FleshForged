@@ -36,6 +36,8 @@ var _time: float = randf() * 10.0
 var _flinch: float = 0.0
 
 static var _flash_material: StandardMaterial3D
+static var _ice_material: StandardMaterial3D
+var _iced := false  # Frozen: the ice overlay is on.
 static var _meshes: Dictionary = {}
 static var _materials: Dictionary = {}
 
@@ -99,7 +101,24 @@ func flash(on: bool) -> void:
 		_flash_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_flash_material.albedo_color = Color(1.0, 0.95, 0.9)
 	for part in _parts:
-		part.material_overlay = _flash_material if on else null
+		part.material_overlay = _flash_material if on else (_ice_material if _iced else null)
+
+
+## Frozen (Frost Bloom): a glassy cold-blue skin of ice over every part (the
+## hit flash still shows over it, then the ice comes back).
+func ice(on: bool) -> void:
+	_iced = on
+	if _ice_material == null:
+		_ice_material = StandardMaterial3D.new()
+		_ice_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_ice_material.albedo_color = Color(0.62, 0.88, 1.0, 0.55)
+		_ice_material.roughness = 0.1
+		_ice_material.rim_enabled = true
+		_ice_material.rim = 1.0
+		_ice_material.emission_enabled = true
+		_ice_material.emission = FrostBloom.COLOR * 0.35
+	for part in _parts:
+		part.material_overlay = _ice_material if on else null
 
 
 ## Creature materials: the prop shader, tuned for bodies (darker, wetter chitin

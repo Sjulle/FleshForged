@@ -16,6 +16,7 @@ func _ready() -> void:
 	world.zone_started.connect(hud.set_zone)
 	world.zone_finished.connect(hud.zone_finished)
 	world.blood_drained.connect(hud.blood_stream)
+	hud.item_dropped.connect(world.drop_item)
 	hud.set_zone(world.zone_number)
 	hud.set_distance(0.0, world.zone.length)
 	if OS.is_debug_build():  # F3 / --perf / --bench (Phase 5).

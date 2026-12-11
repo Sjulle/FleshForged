@@ -10,7 +10,8 @@ extends RefCounted
 ## Wording -> stat id, where the plain words aren't the id.
 const ALIASES := {
 	"maximum life": &"max_life", "maximum mana": &"max_mana", "maximum force field": &"max_ff",
-	"force field regenerated per second": &"ff_regen", "strength": &"strength",
+	"force field regenerated per second": &"ff_regen", "mana regenerated per second": &"mana_regen", "mana regeneration": &"mana_regen",
+	"strength": &"strength",
 	"dexterity": &"dexterity", "intelligence": &"intelligence", "damage": &"damage",
 }
 const CONDITIONS := [" while ", " after ", " with ", " for ", " when ", "(", " on ", " if "]

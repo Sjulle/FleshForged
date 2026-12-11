@@ -1,34 +1,34 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene format=3 uid="uid://dh35ekc4o2t1r"]
 
-[ext_resource type="Script" path="res://scripts/hud.gd" id="1_hud"]
+[ext_resource type="Script" uid="uid://dlwdteysc57jn" path="res://scripts/hud.gd" id="1_hud"]
+
+[sub_resource type="StyleBoxFlat" id="Style_top"]
+bg_color = Color(0.05, 0.02, 0.03, 0.6)
 
 [sub_resource type="StyleBoxFlat" id="Style_panel"]
 bg_color = Color(0.09, 0.04, 0.05, 0.92)
 border_width_top = 4
 border_color = Color(0.45, 0.13, 0.13, 1)
 
-[sub_resource type="StyleBoxFlat" id="Style_top"]
-bg_color = Color(0.05, 0.02, 0.03, 0.6)
-
-[node name="Hud" type="CanvasLayer"]
+[node name="Hud" type="CanvasLayer" unique_id=1814400699]
 script = ExtResource("1_hud")
 
-[node name="TopBar" type="PanelContainer" parent="."]
+[node name="TopBar" type="PanelContainer" parent="." unique_id=1867561583]
 anchors_preset = 10
 anchor_right = 1.0
 offset_bottom = 72.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("Style_top")
 
-[node name="ZoneLabel" type="Label" parent="TopBar"]
+[node name="ZoneLabel" type="Label" parent="TopBar" unique_id=7463793]
 layout_mode = 2
 theme_override_font_sizes/font_size = 30
 text = "Act 1 · Zone 1"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="BottomPanel" type="PanelContainer" parent="."]
-anchors_preset = 12
+[node name="BottomPanel" type="PanelContainer" parent="." unique_id=1380823150]
+anchors_preset = -1
 anchor_top = 0.881
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -36,10 +36,10 @@ grow_horizontal = 2
 grow_vertical = 0
 theme_override_styles/panel = SubResource("Style_panel")
 
-[node name="Buttons" type="GridContainer" parent="BottomPanel"]
+[node name="Buttons" type="GridContainer" parent="BottomPanel" unique_id=9478802]
 layout_mode = 2
-size_flags_vertical = 4
 size_flags_horizontal = 4
+size_flags_vertical = 4
 theme_override_constants/h_separation = 6
 theme_override_constants/v_separation = 6
 columns = 2

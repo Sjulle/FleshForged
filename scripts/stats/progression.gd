@@ -70,6 +70,21 @@ static func monster_damage(area: int) -> float:
 	return MONSTER_STRENGTH * (1.0 + MONSTER_DAMAGE_PER_LEVEL * (area - 1))
 
 
+## Skill levels (Jacob, 2026-12-11; the design doc's gem level bonus): each
+## skill levels up to SKILL_MAX_LEVEL on its share of the character's XP (every
+## kill's XP split evenly over the equipped skills, supports too); each level
+## gives that skill one extra point for its own tree. XP to the next skill
+## level: SKILL_XP_FIRST, then SKILL_XP_RAMP times more a level (level 10
+## around character level 35 with two skills equipped; Jacob: the pace is good).
+const SKILL_MAX_LEVEL := 10
+const SKILL_XP_FIRST := 100.0
+const SKILL_XP_RAMP := 2.0
+
+
+static func skill_xp_to_next(level: int) -> float:
+	return roundf(SKILL_XP_FIRST * pow(SKILL_XP_RAMP, level - 1))
+
+
 ## Points by level (Jacob, 2026-12-10; no free points): one passive point per
 ## level after the first; skill points alternate, an active (main) skill tree
 ## point on even levels (2, 4, 6 ...) and a support point on odd ones (3, 5 ...).

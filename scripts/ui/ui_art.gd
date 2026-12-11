@@ -27,7 +27,7 @@ static func icon(id: StringName) -> Texture2D:
 		return _cache[id]
 	var img: Image = null
 	match id:
-		&"str", &"dex", &"int", &"cleave", &"multishot", &"fireball", &"echo_rune", &"life_flask":  # Painted (SkillIcons).
+		&"str", &"dex", &"int", &"cleave", &"multishot", &"fireball", &"frost_bloom", &"echo_rune", &"life_flask":  # Painted (SkillIcons).
 			_cache[id] = SkillIcons.icon(id)
 			return _cache[id]
 		&"lock":

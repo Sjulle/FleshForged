@@ -28,7 +28,7 @@ Built 2026-12-08 (Jacob: "Go ahead"); waiting for Jacob's test.
   - **Passive tree** (`PassiveTree.get_modifiers`): attribute values of taken travel and piece nodes, plus the stat text of taken cluster nodes.
   - **Gear** and **Body parts**: each worn item's `ItemData.stats` lines.
   - **Shrine buffs** (`ShrineBuffs.EFFECTS`, read as stat lines): Rage 20% more damage, Frenzy +25% attack and cast speed, Mend +5 FF regen per second (placeholders).
-- Base values (placeholders, no enemy hits back yet): life 50, mana 40, FF 0, FF regen 0.
+- Base values (placeholders): life 50, mana 40, FF 0, FF regen 0, mana regen 2 per second (`mana_regen`, flat; "mana regeneration" % passives raise it; Jacob 2026-12-11 with skill mana costs).
 
 ## What reads it
 
@@ -40,7 +40,7 @@ Built 2026-12-08 (Jacob: "Go ahead"); waiting for Jacob's test.
 - Tree points: `tree_points_free` (active) + INT/100, `passive_points_free` + DEX/100, `support_points_free` (support skill trees: Echo Rune, Life Flask) + STR/100.
 - Weapon damage (since loot): Cleave and Multishot damage also x the worn weapon's average / 20 (inventory.md "Loot").
 - Armour and evasion (since item tiers): read by `Player.armour_reduction` / `evade_chance` (combat.md "Armour and evasion"); the stats sheet shows them under Defence.
-- Not read yet (the stats sheet lists them under "Not active yet"): armour, evasion, dodge, block, resistances, crit, flasks, mana regen, weapon-type damage, durations and the rest. Life, mana and FF have totals but no bars or use until enemies hit back.
+- Not read yet (the stats sheet lists them under "Not active yet"): armour, evasion, dodge, block, resistances, crit, flasks, weapon-type damage, durations and the rest. Life, mana and FF have totals but no bars or use until enemies hit back.
 
 ## Screens
 
@@ -56,8 +56,8 @@ Built 2026-12-08 (Jacob: "Go ahead"); waiting for Jacob's test.
 
 ## Current resources (2026-12-08)
 
-- `Player.life`, `mana`, `ff`: start full, capped when the totals drop (`_cap_resources`). FF regenerates by the flat `ff_regen` stat. No life regen; mana has no regen yet (not decided).
-- `Player.take_damage(amount)`: FF takes it first, the rest goes to life; at 0 life the Player is `dead` and emits `died` (see "Levels and XP" and combat.md "Enemy attacks"). `spend_mana(amount)`. Signals `hurt(life_lost, ff_lost, ff_broke)` and `mana_spent(amount)` for the HUD globes (ui.md "Globes"). Monsters hurt you now (combat.md); nothing costs mana yet.
+- `Player.life`, `mana`, `ff`: start full, capped when the totals drop (`_cap_resources`). FF regenerates by the flat `ff_regen` stat. No life regen; mana regenerates by `mana_regen` (base 2 per second).
+- `Player.take_damage(amount)`: FF takes it first, the rest goes to life; at 0 life the Player is `dead` and emits `died` (see "Levels and XP" and combat.md "Enemy attacks"). `spend_mana(amount)`. Signals `hurt(life_lost, ff_lost, ff_broke)` and `mana_spent(amount)` for the HUD globes (ui.md "Globes"). Monsters hurt you now (combat.md); skills cost mana (skills.md "Mana cost").
 - **FF on the character:** `ForceFieldBubble` (`scripts/fx/force_field_bubble.gd`, `shaders/force_field.gdshader`), a see-through blue bubble on the Player as strong as FF is full; hits ripple from the nearest enemy's side and flash; at 0 it breaks (cells flare, shards) and sweeps back in from the ground when FF regenerates. Uses blend_mix: with blend_add + cull_disabled the mood filter's screen read came out zoomed 1.6x and the globes vanished in renders (Compatibility).
 
 ## Levels and XP (2026-12-08, Jacob: "make mobs actually hurt me and also add xp")

@@ -55,6 +55,9 @@ var _equipped_name: Label
 var _detail_name: Label
 var _detail_need: Label
 var _detail_text: Label
+var _level_line: HBoxContainer
+var _detail_level: Label
+var _detail_xp: Control
 var _equip_button: Button
 var _info_button: Button
 var _tree_button: Button
@@ -95,6 +98,9 @@ func _ready() -> void:
 	_tree_view.player = player
 	add_child(_tree_view)
 	player.loadout_changed.connect(_refresh)
+	player.skill_leveled.connect(func(_skill: StringName, _level: int) -> void:
+		if visible:
+			_refresh())
 
 
 ## Shows the picker with nothing picked (the bottom panel shows the equipped
@@ -225,6 +231,9 @@ func _build() -> void:
 		# The name on a bone plate right of the icon (lit up on the active tab).
 		var plate := _label(entry[1], 18, PLAQUE_TEXT)
 		_header(plate)
+		plate.resize_font_to_fit = true  # Godot 4.8: long class names ("Juggernaut") shrink to fit.
+		plate.minimum_font_size = 11
+		plate.maximum_font_size = 18
 		plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		plate.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		plate.add_theme_stylebox_override("normal", UiFrames.style(&"label"))
@@ -300,6 +309,7 @@ func _build() -> void:
 			slot.clip_text = true
 			slot.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			_icon_on_top(slot)
+			slot.add_child(_level_tag())
 			slot.pressed.connect(_on_spot_pressed.bind(row, col))
 			line.add_child(slot)
 			buttons.append(slot)
@@ -330,6 +340,17 @@ func _build() -> void:
 	_detail_need = _label("", 22, GOOD)
 	_detail_need.size_flags_vertical = SIZE_SHRINK_CENTER
 	name_line.add_child(_detail_need)
+	# The skill's level and a thin XP bar toward the next (Jacob, 2026-12-11).
+	_level_line = HBoxContainer.new()
+	_level_line.add_theme_constant_override("separation", 10)
+	info.add_child(_level_line)
+	_detail_level = _label("", 18, GOLD)
+	_header(_detail_level)
+	_level_line.add_child(_detail_level)
+	_detail_xp = _xp_bar(Vector2(0, 8))
+	_detail_xp.size_flags_horizontal = SIZE_EXPAND_FILL
+	_detail_xp.size_flags_vertical = SIZE_SHRINK_CENTER
+	_level_line.add_child(_detail_xp)
 	_detail_text = _label("", 24, BONE)
 	_detail_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_text.size_flags_vertical = SIZE_EXPAND_FILL
@@ -347,6 +368,18 @@ func _build() -> void:
 		square.clip_text = true
 		square.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_icon_on_top(square)
+		square.add_child(_level_tag())
+		var xp := _xp_bar(Vector2.ZERO)  # Its XP toward the next level, along the bottom.
+		xp.name = "Xp"
+		xp.anchor_left = 0.0
+		xp.anchor_right = 1.0
+		xp.anchor_top = 1.0
+		xp.anchor_bottom = 1.0
+		xp.offset_left = 10.0
+		xp.offset_right = -10.0
+		xp.offset_top = -12.0
+		xp.offset_bottom = -6.0
+		square.add_child(xp)
 		square.pressed.connect(_on_loadout_pressed.bind(i))
 		var fill := ColorRect.new()  # Life Flask: its blood rising in the square.
 		fill.name = "Fill"
@@ -523,6 +556,12 @@ func _fill_loadout() -> void:
 		square.add_theme_stylebox_override("hover_pressed", UiFrames.style(style))
 		square.add_theme_stylebox_override("disabled", UiFrames.style(style))
 		square.disabled = skill == null
+		var open_skill := skill if i < player.slots_open else null
+		_show_level_tag(square, open_skill)
+		var xp := square.get_node("Xp") as Control
+		xp.visible = open_skill != null
+		if open_skill != null:
+			_set_xp(xp, player.skill_xp_ratio(skill.id))
 	_update_flask_fill()
 
 
@@ -558,7 +597,8 @@ func _fill_slot(slot: Button, skill: SkillData, row_open: bool, rune_seed: int) 
 	else:
 		slot.icon = UiArt.icon(skill.id)
 		slot.text = skill.name
-		slot.add_theme_font_size_override("font_size", 21 if skill.name.length() <= 8 else 15)  # Long names (Echo Rune) fit.
+		slot.add_theme_font_size_override("font_size", _fitting_size(slot, skill.name))  # Long names (Frost Bloom) fit.
+	_show_level_tag(slot, skill)
 	if not row_open:
 		slot.modulate = Color(0.45, 0.4, 0.4)
 	elif skill != null and not player.can_use(skill):
@@ -587,13 +627,21 @@ func _needs(skill: SkillData) -> Array:
 	if skill.weapon != SkillData.Weapon.ANY:
 		needs.append(skill.weapon_text().to_lower())
 		met = met and skill.weapon == player.weapon_kind()
-	return ["Needs: " + (", ".join(needs) if not needs.is_empty() else "nothing"), met]
+	var text := "Needs: " + (", ".join(needs) if not needs.is_empty() else "nothing")
+	if skill.mana_cost > 0.0:  # Every skill costs mana (Jacob).
+		text = "%d mana · %s" % [roundi(skill.mana_cost), text]
+	return [text, met]
 
 
 func _show_details() -> void:
 	var nothing := _spot == NONE
 	_loadout.visible = nothing
 	_detail_text.visible = not nothing
+	var shown := SkillCatalog.at(_style, _spot.x, _spot.y) if not nothing else null
+	_level_line.visible = shown != null
+	if shown != null:
+		_detail_level.text = _level_text(shown)
+		_set_xp(_detail_xp, player.skill_xp_ratio(shown.id))
 	_buttons_line.visible = not nothing
 	if nothing:  # The equipped skills (Jacob: when no skill is picked).
 		_detail_name.text = "Equipped skills"
@@ -894,6 +942,74 @@ func _label(text: String, size: int, color: Color) -> Label:
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", color)
 	return label
+
+
+## A skill's level in the top right corner of its spot or square ("Level" child).
+func _level_tag() -> Label:
+	var tag := _label("", 17, GOLD)
+	_header(tag)
+	tag.name = "Level"
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tag.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tag.offset_left = -50.0
+	tag.offset_right = -9.0
+	tag.offset_top = 5.0
+	tag.offset_bottom = 27.0
+	tag.add_theme_color_override("font_outline_color", Color(0.05, 0.01, 0.01))
+	tag.add_theme_constant_override("outline_size", 5)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tag
+
+
+## Shows a skill's level on its spot or square (empty for no skill or level 0).
+func _show_level_tag(button: Button, skill: SkillData) -> void:
+	var tag := button.get_node("Level") as Label
+	var lv := player.skill_level(skill.id) if skill != null else 0
+	tag.text = str(lv) if lv > 0 else ""
+
+
+## A thin XP bar (a dark groove, a gold fill: `_set_xp`), `size` minimum.
+func _xp_bar(size: Vector2) -> Control:
+	var groove := ColorRect.new()
+	groove.color = Color(0.06, 0.03, 0.03, 0.9)
+	groove.custom_minimum_size = size
+	groove.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fill := ColorRect.new()
+	fill.name = "Fill"
+	fill.color = GOLD.darkened(0.15)
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fill.anchor_bottom = 1.0
+	fill.offset_left = 1.0
+	fill.offset_top = 1.0
+	fill.offset_bottom = -1.0
+	groove.add_child(fill)
+	return groove
+
+
+## Fills an XP bar to `ratio` (0..1).
+func _set_xp(bar: Control, ratio: float) -> void:
+	var fill := bar.get_node("Fill") as ColorRect
+	fill.anchor_right = clampf(ratio, 0.0, 1.0)
+	fill.offset_right = -1.0 if ratio >= 1.0 else 0.0
+
+
+## A skill's level as the details show it.
+func _level_text(skill: SkillData) -> String:
+	var lv := player.skill_level(skill.id)
+	if lv >= Progression.SKILL_MAX_LEVEL:
+		return "Level %d (top) · +%d tree points" % [lv, player.skill_bonus_points(skill.id)]
+	return "Level %d · +%d tree points" % [lv, player.skill_bonus_points(skill.id)]
+
+
+## The biggest font size (21 down to 11) at which `text` fits across a skill
+## spot (Buttons have no `resize_font_to_fit`, only Labels do in 4.8).
+func _fitting_size(slot: Button, text: String) -> int:
+	var font := slot.get_theme_font("font")
+	var room := (slot.size.x if slot.size.x > 0.0 else 150.0) - 14.0
+	for size: int in [21, 17, 15, 14, 13, 12]:
+		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= room:
+			return size
+	return 11
 
 
 func _button(text: String, size: int) -> Button:

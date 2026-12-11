@@ -145,7 +145,10 @@ func tapped(id: StringName) -> void:
 
 
 func _refresh() -> void:
-	_points.text = "%s %d / %d" % ["Support points" if _skill.support else "Points", player.points_free_for(_tree.skill), player.points_total_for(_tree.skill)]
+	# Free / total, the skill's own level points included (shown as "Lv N").
+	var lv := player.skill_level(_tree.skill)
+	_points.text = "%s%s %d / %d" % ["Lv %d · " % lv if lv > 0 else "", "Support" if _skill.support else "Points",
+			player.points_free_for(_tree.skill), player.points_total_for(_tree.skill)]
 	var node := _tree.node(_canvas.selected)
 	_node_name.text = node.name
 	var have := _tree.points_in(node.id)

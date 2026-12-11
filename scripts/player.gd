@@ -23,6 +23,8 @@ signal died
 ## XP came in (`amount`); a level was reached (`new_level`).
 signal xp_gained(amount: float)
 signal leveled_up(new_level: int)
+## A skill reached a new level (Progression.SKILL_MAX_LEVEL at most).
+signal skill_leveled(skill: StringName, new_level: int)
 
 ## Dust puffs are added here so they slide away with the ground (World sets it).
 var ground: Node3D
@@ -65,11 +67,18 @@ var _turn := 0  # Whose turn among the main skills (counts up; wraps by modulo).
 ## support points yet.
 var tree_points: int = 0
 var support_points: int = 0
+## Skill levels (Jacob, 2026-12-11): skill id -> level (1 to
+## Progression.SKILL_MAX_LEVEL) and XP toward the next. Kills' XP is shared
+## evenly over the equipped skills; a skill keeps its level when taken out.
+## Each level is one extra point for that skill's own tree, spent before the
+## shared pool (`skill_bonus_points`, `points_free_for`).
+var skill_levels: Dictionary = {}
+var skill_xp: Dictionary = {}
 ## Everything the character's stats add up to (passive tree, gear, body parts, buffs).
 var stats := Stats.new()
 ## Current resources (the HUD globes). Start full; capped to the stats' totals when
 ## those change. No life regen (Jacob); force field regenerates by the flat
-## ff_regen stat; mana has no regen yet (not decided).
+## ff_regen stat; mana by the flat mana_regen stat (Jacob: skills cost mana).
 var life: float = 0.0
 var mana: float = 0.0
 var ff: float = 0.0
@@ -202,6 +211,10 @@ func _ready() -> void:
 				slots_open = clampi(int(arg.trim_prefix("--slots=")), 1, SLOTS)
 	if slots.count(&"") == SLOTS:
 		slots[0] = _default_skill()
+	if OS.is_debug_build():
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--mainskill="):  # Debug: this skill instead of the starting attack in slot 1.
+				slots[0] = StringName(arg.trim_prefix("--mainskill="))
 	_update_sheath()
 
 
@@ -226,6 +239,7 @@ func _process(delta: float) -> void:
 	if dead:
 		return
 	ff = minf(ff + stats.total(&"ff_regen") * delta, stats.total(&"max_ff"))
+	mana = minf(mana + stats.total(&"mana_regen") * delta, stats.total(&"max_mana"))
 	for id in buffs.keys():
 		buffs[id] -= delta
 		if buffs[id] <= 0.0:
@@ -308,6 +322,33 @@ func main_skills() -> Array[StringName]:
 func active_skill() -> StringName:
 	var skills := main_skills()
 	return skills[_turn % skills.size()] if not skills.is_empty() else &""
+
+
+## The skill to use now: the one whose turn it is, or if there isn't mana for
+## it the next one that can be paid for (the turn moves to it). Empty: no
+## mana for any of them; the character waits for its mana to come back.
+func ready_skill() -> StringName:
+	var skills := main_skills()
+	for step in skills.size():
+		var id: StringName = skills[(_turn + step) % skills.size()]
+		if can_afford(id):
+			_turn += step
+			return id
+	return &""
+
+
+## Is there mana for a skill's cost?
+func can_afford(id: StringName) -> bool:
+	var skill := SkillCatalog.find(id)
+	return skill != null and mana >= skill.mana_cost
+
+
+## Pays a skill's mana cost (false and nothing paid if there isn't enough).
+func pay_for(id: StringName) -> bool:
+	var skill := SkillCatalog.find(id)
+	if skill == null:
+		return false
+	return skill.mana_cost <= 0.0 or spend_mana(skill.mana_cost)
 
 
 
@@ -405,6 +446,8 @@ func attack() -> void:
 	match active_skill():
 		&"fireball":
 			fireball()
+		&"frost_bloom":
+			frost_bloom()
 		&"multishot":
 			multishot()
 		&"cleave":
@@ -418,6 +461,18 @@ func fireball() -> void:
 	Sfx.play(&"fire_charge", global_position + Vector3(0, 1.2, 0))
 	var cast: float = skill_numbers(&"fireball").cast  # Quicker with the tree's and the stats' cast speed.
 	_doll.play_cast(Fireball.GATHER / cast, Fireball.THROW / cast, Fireball.FOLLOW / cast, Fireball.RECOVER / cast)
+
+
+## Frost Bloom: the doll draws a cold rune in the air (the carve gesture, no
+## fireball in the palm); at the strike `attack_hit(&"frost_bloom")` fires and
+## AutoCombat bursts the nova round the character.
+func frost_bloom() -> void:
+	_skill = &"frost_bloom"
+	Sfx.play(&"spark", global_position + Vector3(0, 1.4, 0))
+	var cast: float = skill_numbers(&"frost_bloom").cast
+	var gather := FrostBloom.GATHER / cast
+	FrostBloomFx.air_rune(ground, ground.to_local(global_position + facing * 0.2 + Vector3(0, 2.7, 0)), gather)  # Above the head.
+	_doll.play_carve(gather, FrostBloom.THROW / cast, FrostBloom.FOLLOW / cast, FrostBloom.RECOVER / cast)
 
 
 ## Multishot: the doll draws with the arrows nocked; at the release
@@ -542,6 +597,8 @@ func _on_attack_hit() -> void:
 		Sfx.play(&"bow_release", global_position + Vector3(0, 1.2, 0))
 	elif _skill == &"fireball":
 		Sfx.play(&"fire_cast", global_position + Vector3(0, 1.2, 0))
+	elif _skill == &"frost_bloom":
+		Sfx.play(&"fire_burst", global_position, -6.0)  # Placeholder: no ice sound yet.
 	elif _skill == &"echo_rune":
 		Sfx.play(&"spark", global_position)  # The rune cut into the ground (placeholder sound).
 	attack_hit.emit(_skill)
@@ -760,6 +817,8 @@ func skill_tree(skill: StringName) -> SkillTree:
 				_trees[skill] = EchoRuneTree.build()
 			&"life_flask":
 				_trees[skill] = LifeFlaskTree.build()
+			&"frost_bloom":
+				_trees[skill] = FrostBloomTree.build()
 			_:
 				_trees[skill] = null
 		if OS.is_debug_build():
@@ -787,25 +846,70 @@ func support_points_free() -> int:
 	return support_points_total() - _spent_in(true)
 
 
-## Points spent in the main skills' trees, or the support skills'.
+## Pool points spent in the main skills' trees, or the support skills': what
+## each tree spent beyond its own skill-level points.
 func _spent_in(support: bool) -> int:
 	var spent := 0
 	for skill in _trees:
 		var data := SkillCatalog.find(skill)
 		if _trees[skill] != null and data != null and data.support == support:
-			spent += (_trees[skill] as SkillTree).spent()
+			spent += maxi(0, (_trees[skill] as SkillTree).spent() - skill_bonus_points(skill))
 	return spent
 
 
-## The pool a skill's tree spends: support points for support skills, else the main pool.
+## Points a skill's tree can still spend: its own skill-level points not used
+## yet, then the pool it shares (support points for support skills, else the main pool).
 func points_free_for(skill: StringName) -> int:
 	var data := SkillCatalog.find(skill)
-	return support_points_free() if data != null and data.support else tree_points_free()
+	var pool := support_points_free() if data != null and data.support else tree_points_free()
+	var tree := skill_tree(skill)
+	return pool + maxi(0, skill_bonus_points(skill) - (tree.spent() if tree != null else 0))
 
 
 func points_total_for(skill: StringName) -> int:
 	var data := SkillCatalog.find(skill)
-	return support_points_total() if data != null and data.support else tree_points_total()
+	return (support_points_total() if data != null and data.support else tree_points_total()) + skill_bonus_points(skill)
+
+
+## A skill's level: 0 (new) to Progression.SKILL_MAX_LEVEL.
+func skill_level(skill: StringName) -> int:
+	return skill_levels.get(skill, 0)
+
+
+## A skill's own tree points: one per skill level (the design doc's gem level bonus).
+func skill_bonus_points(skill: StringName) -> int:
+	return skill_level(skill)
+
+
+## How far a skill is toward its next level (0..1; 1 at the top level).
+func skill_xp_ratio(skill: StringName) -> float:
+	if skill_level(skill) >= Progression.SKILL_MAX_LEVEL:
+		return 1.0
+	return float(skill_xp.get(skill, 0.0)) / Progression.skill_xp_to_next(skill_level(skill) + 1)
+
+
+## Kills' XP shared evenly over the equipped skills (Jacob: supports too).
+func _share_skill_xp(amount: float) -> void:
+	var equipped: Array[StringName] = []
+	for i in slots_open:
+		if slots[i] != &"":
+			equipped.append(slots[i])
+	for skill in equipped:
+		gain_skill_xp(skill, amount / equipped.size())
+
+
+## Gives a skill XP; it levels up (more than once if enough) to the top level.
+func gain_skill_xp(skill: StringName, amount: float) -> void:
+	var lv := skill_level(skill)
+	if lv >= Progression.SKILL_MAX_LEVEL or amount <= 0.0:
+		return
+	var have: float = skill_xp.get(skill, 0.0) + amount
+	while lv < Progression.SKILL_MAX_LEVEL and have >= Progression.skill_xp_to_next(lv + 1):
+		have -= Progression.skill_xp_to_next(lv + 1)
+		lv += 1
+		skill_levels[skill] = lv
+		skill_leveled.emit(skill, lv)
+	skill_xp[skill] = 0.0 if lv >= Progression.SKILL_MAX_LEVEL else have
 
 
 ## Passive points not spent yet: the pool plus one per 100 DEX.
@@ -864,6 +968,11 @@ func skill_numbers(skill: StringName) -> Dictionary:
 			n.speed *= stats.scale([&"projectile_speed"])
 			n.cast *= stats.speed(&"cast_speed")
 			n["extra"] = roundi(stats.sum(&"projectiles", Stats.Kind.FLAT))  # More fireballs, fanned.
+		&"frost_bloom":
+			n = FrostBloomTree.numbers(skill_tree(skill))
+			n.damage *= stats.scale([&"damage", &"spell_damage", &"cold_damage"])
+			n.radius *= stats.scale([&"area_of_effect"])
+			n.cast *= stats.speed(&"cast_speed")
 		&"multishot":
 			n = MultishotTree.numbers(skill_tree(skill))
 			n.damage *= weapon_damage() / ItemGen.WEAPON_REFERENCE  # Attack: the bow's damage.
@@ -893,6 +1002,9 @@ func _passive_debug() -> void:
 				equip_skill.call_deferred(StringName(id))
 		if arg.begins_with("--support="):  # Debug: a support skill at start.
 			equip_skill.call_deferred(StringName(arg.trim_prefix("--support=")))
+		if arg.begins_with("--skilllevel="):  # Debug: a skill's level at start (`frost_bloom:5`).
+			var parts := arg.trim_prefix("--skilllevel=").split(":")
+			skill_levels[StringName(parts[0])] = clampi(int(parts[1]), 0, Progression.SKILL_MAX_LEVEL)
 		if arg.begins_with("--xp="):  # Debug: XP at start (levels up, shows the banner).
 			gain_xp.call_deferred(float(arg.trim_prefix("--xp=")))
 	for arg in OS.get_cmdline_user_args():
@@ -1072,6 +1184,7 @@ func revive() -> void:
 ## XP in: levels up as often as it fills (the points come from the level, see
 ## Progression.passive_points; rows in the skill trees open by level).
 func gain_xp(amount: float) -> void:
+	_share_skill_xp(amount)  # Skills level on the same XP, shared (even at the top character level).
 	if level >= Progression.MAX_LEVEL or amount <= 0.0:
 		return
 	xp += amount

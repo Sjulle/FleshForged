@@ -15,11 +15,11 @@ Full-screen panel over the game; **the game keeps running** behind it (Jacob: "j
 - **Top** (Jacob: smaller): a bone "Skills" name plate in curled iron scrollwork between two horned skulls (3×), the close medallion on the right; 64 px tall.
 - **Body button** (HUD, second): opens the passive tree (`BodyTreeView`, see passives.md). The four bottom buttons are 160 wide with 27 pt text.
 - **Skill tree button:** opens the selected skill's own tree (`SkillTreeView`, see skills.md "Skill trees"); greyed out for skills without one yet (Fireball and Multishot have one; the screen draws each tree in its own shape).
-- **Left:** one tab per attribute (STR, DEX, INT; were Warrior, Archer, Mage): icon left, name on a bone plate right, 176×92; the active tab has a blood-soaked edge and its plate lit (the others shaded). No "All" tab (Jacob). Under the tabs: "Equipped" and the equipped skill's name in blood red.
+- **Left:** one tab per attribute, named after its base class (Juggernaut, Predator, Archivist; Jacob 2026-12-11; were STR, DEX, INT, before that Warrior, Archer, Mage): icon left, name on a bone plate right (Godot 4.8 `resize_font_to_fit`, 11–18 px, so "Juggernaut" fits), 176×92; the active tab has a blood-soaked edge and its plate lit (the others shaded). No "All" tab (Jacob). Under the tabs: "Equipped" and the equipped skill's name in blood red.
 - **Frames** (tree and details) get iron brackets on their corners and blood splatters along their edges (`_corner_caps`, `_pin`, on an ornament layer over the frames and under the Info overlay). A rune strip runs along the top of the tree and above the detail buttons (and under the Info overlay's description).
 - **Light and motion:** a ColorRect with `shaders/ui_light.gdshader` (multiplied: a warm lamp pool from the top centre into a cold vignette, smooth since Phase 4, with a wide weaker fill so the bottom stays readable (Jacob: too dark at the bottom), `flicker`), and an additive warm glow on top; neither covers the Info overlay. `_process`: the lamp flickers (a rare dip), the rune strips and the equipped skill's blood frame throb with `Heartbeat.pulse()`, the skulls' eyes flare on the beat and now and then on their own.
 - **Right:** that style's tree in an iron frame: 5 recessed bands of 3 spots, **lowest level at the bottom** (Jacob: keep it there). A bone plaque at each band's top left shows the unlock level as a plain number (`SkillCatalog.ROW_LEVELS` = 1, 5, 10, 20, 30, placeholders; Jacob: no roman numerals). **Closed rows still show their skills** (Jacob: show all), dimmed on a rusted band. Empty spots show a dim blood rune (seeded per style and spot). The equipped skill sits in a wet blood frame; the tapped spot gets a bone edge. A skill whose other needs aren't met (the weapon) is greyed out.
-- Sized to fit 720×1280 (spots 126 px tall, icons 64 px, names 19 px); the details panel takes what's left. Check it still fits when adding rows or text.
+- Sized to fit 720×1280 (spots 126 px tall, icons 64 px, names 19 px); the details panel takes what's left. Skill names on the spots take the biggest font size that fits (21 down to 11, `_fitting_size`; Buttons have no 4.8 `resize_font_to_fit`), so "Frost Bloom" isn't cut off. Check it still fits when adding rows or text.
 - **Bottom** (Jacob: smaller): the tapped spot's name with its needs on the same line (green when met, red when not), a short description, and three buttons: **Equip** (blood-red plate, the main action, after a dark fantasy UI kit Jacob linked; disabled when the needs aren't met or it's already equipped), **Skill tree** (disabled for now: each skill gets its own tree later), **Info**.
 - **Info overlay** (Jacob: overlay): a dark backdrop (tap it to close) and a framed panel with horned skulls on its top corners, brackets on the bottom ones and a medallion to close: name, needs, description, a bone rule, then every number as label / value rows (`SkillData.info`, filled in `SkillCatalog` from the skills' constants: damage, range, arc or cone, counts, speeds, wind-up / swing / recovery, total attack time).
 - **Skill icons** (`SkillIcons`, Jacob: icons for our three skills): painted at 128 px on `UiPaint`, shown at 64, with a soft drop shadow. Cleave: an iron cleaver with a bone grip mid-swing, a hot slash behind it. Multishot: three arrows fanning out, iron heads, dark red fletching, speed streaks. Fireball: a white-hot orb, flames trailing down-left, embers (self-lit). `UiArt.skill_icon` routes to them.
@@ -44,15 +44,15 @@ Asset pass (Jacob: "Yes, start HUD"): the HUD now uses the skill picker's painte
 - Bottom: the riveted iron `panel` plate, a rune groove (`UiOrnaments.rune_strip`) along its top, iron brackets on its top corners and a horned skull on its top edge (a `deco` layer that never catches taps).
 - Buttons: painted iron (`button` / `_hover` / `_pressed` / `_disabled`), Cinzel 30, bone text (dim when disabled), squish on press and swell on hover, the bone-crack press sound.
 
-## Attribute tab icons (asset pass)
+## Class tab icons (Jacob 2026-12-11)
 
-Jacob: "Yes, do icons". The attribute tab icons (were play-style tabs) are painted in `SkillIcons` (128 px, like the skill icons), as emblems so they don't repeat the skill icons:
+The tabs are the base classes now, and their icons a set of rune stones like the burning one Jacob liked (painted in `SkillIcons`, 128 px; same rough stone, `_stone` / `_cut_light`):
 
-- STR: an upright broadsword, ground edges, blood dried in the fuller, iron crossguard, wrapped bone grip, round pommel.
-- DEX: a drawn recurve bow (dark wood, bone tips, wrapped grip), an arrow nocked.
-- INT: a rough rune stone with the fire rune ᚲ (Kenaz, "torch") burning in it, flames licking off the top, embers.
+- Juggernaut (STR): the strength rune ᚢ (Uruz) cut deep with a dull blood-ember glow, two riveted iron bands binding the stone, cracks, old blood run down from the top.
+- Predator (DEX): the burning stone, moved from the INT tab (fire is DEX): the fire rune ᚲ (Kenaz) burning in it, flames off the top, embers.
+- Archivist (INT): the knowledge rune ᚨ (Ansuz) glowing cold cyan, a cold sheen round it, and the rune again in light above the stone with sparks between (the Archivist draws a rune in the air to cast; design doc).
 
-The tabs show them up to 62 px wide (was 48 px; the painted art keeps a margin). The old pixel sword and bow are deleted.
+The tabs show them up to 62 px wide. The earlier broadsword and bow emblems (asset pass) are no longer used (`_warrior`, `_archer` still in the file).
 
 ## Inventory screen
 

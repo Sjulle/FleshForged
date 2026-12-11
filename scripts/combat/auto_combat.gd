@@ -46,6 +46,12 @@ var camera: Camera3D
 
 var _trauma: float = 0.0
 var _target: Enemy  # The ranged skill's target for the attack being wound up.
+## Frost Bloom: which sections of the last nova touched an enemy (any layer).
+var bloom_hits: Array[bool] = []
+## Unspent Verses: extra sections the next cast gets (the last one's misses),
+## and the faint runes hanging where they missed (flared on that cast).
+var _unspent: int = 0
+var _unspent_runes: Array[Node3D] = []
 var _rune: EchoRune  # The Echo Rune on the ground (support skill), if any.
 ## Echo Rune's tree (EchoRuneTree): Twin Echo's fan (degrees each side),
 ## Aftershock, Rune Volley, the ranged path's attack speed by the rune.
@@ -90,7 +96,9 @@ func _process(delta: float) -> void:
 	if player.dead:  # Down: no fighting (World plays the death).
 		return
 	var blocked := false
-	var skill := player.active_skill()
+	# Mid-swing: the skill being used. Otherwise the next one there's mana for
+	# (empty: none; the character waits for its mana to come back).
+	var skill := player.active_skill() if player.is_attacking() else player.ready_skill()
 	var nearest: Enemy = null
 	var nearest_gap := INF
 	for node in get_tree().get_nodes_in_group("enemies"):
@@ -112,12 +120,14 @@ func _process(delta: float) -> void:
 		if to.length() > 0.01:
 			player.facing = to.normalized()
 		_target = nearest
-		if _wants_rune(skill):
+		# Every skill costs mana when it starts (Jacob); echoes are free.
+		if _wants_rune(skill) and player.pay_for(&"echo_rune"):
 			player.carve_rune()  # Echo Rune first, then the main skill.
-		elif skill == &"cleave":
-			player.cleave()
-		else:
-			player.attack()
+		elif player.pay_for(skill):
+			if skill == &"cleave":
+				player.cleave()
+			else:
+				player.attack()
 
 	_trauma = maxf(0.0, _trauma - SHAKE_DECAY * delta)
 	var shake := SHAKE_STRENGTH * _trauma * _trauma
@@ -137,6 +147,9 @@ func _on_attack_hit(skill: StringName) -> void:
 	if skill == &"fireball":
 		_throw_fireball()
 		return
+	if skill == &"frost_bloom":
+		_frost_bloom(player.global_position, player.facing, player.skill_numbers(&"frost_bloom").damage, false)
+		return
 	var damage: float = player.skill_numbers(&"cleave").damage
 	var hits := 0
 	var heavy := false
@@ -151,6 +164,147 @@ func _on_attack_hit(skill: StringName) -> void:
 	if hits > 0:
 		_hit_stop()
 		_trauma = minf(1.0, _trauma + (0.7 if heavy else 0.45))
+
+
+## Frost Bloom from `centre` (world space), its first section centred on
+## `facing` (Glacier Line: the line runs along it), `damage` cold to each enemy
+## in it. With its tree (FrostBloomTree.numbers): Unspent Verses adds the last
+## cast's misses as extra sections (not for echoes, which leave the store
+## alone); Event Horizon pulls enemies onto the borders first, and the burst
+## waits for it; then the layers burst one after another (`_bloom_layer`).
+func _frost_bloom(centre: Vector3, facing: Vector3, damage: float, echo: bool) -> void:
+	var n := player.skill_numbers(&"frost_bloom")
+	var count: int = n.sections
+	var empowered := false
+	if not echo and n.unspent_verses and _unspent > 0:
+		count += _unspent
+		empowered = true
+		_unspent = 0
+		FrostBloomFx.spend_runes(_unspent_runes)
+		_unspent_runes.clear()
+	var hit: Array[bool] = []
+	hit.resize(count)
+	hit.fill(false)
+	var cast := {"n": n, "centre": centre, "facing": facing, "count": count, "damage": damage,
+			"echo": echo, "empowered": empowered, "hit": hit}
+	var delay := 0.0
+	if n.event_horizon:
+		_pull_to_borders(cast)
+		delay = FrostBloom.PULL_TIME
+	for layer in int(n.layers):
+		var at := delay + FrostBloom.LAYER_DELAY * layer
+		if at <= 0.0:
+			_bloom_layer(cast, layer)
+		else:
+			get_tree().create_timer(at).timeout.connect(_bloom_layer.bind(cast, layer))
+
+
+## Event Horizon: every enemy inside the bloom is pulled onto the nearest
+## border between two sections of the layer it stands in.
+func _pull_to_borders(cast: Dictionary) -> void:
+	var n: Dictionary = cast.n
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var enemy := node as Enemy
+		if enemy.hp <= 0.0:
+			continue
+		var v: Vector3 = enemy.global_position - cast.centre
+		v.y = 0.0
+		for layer in int(n.layers):
+			if not FrostBloom.touched(v, enemy.radius, n, cast.count, layer, cast.facing).is_empty():
+				var point: Vector3 = cast.centre + FrostBloom.border_point(v, n, cast.count, layer, cast.facing)
+				enemy.pull(point, 0.05, FrostBloom.PULL_TIME)
+				break
+
+
+## One layer of a Frost Bloom cast bursts: every living enemy in it takes the
+## damage (outer layers less) once, or once per section it touches with Fault
+## Lines; then freeze, Absolute Zero's shattering and Chill. After the last
+## layer, the cast is done (`_bloom_done`).
+func _bloom_layer(cast: Dictionary, layer: int) -> void:
+	if not is_instance_valid(player):
+		return
+	var n: Dictionary = cast.n
+	var count: int = cast.count
+	FrostBloomFx.burst(player.ground, player.ground.to_local(cast.centre), cast.facing, n, count, layer)
+	var damage: float = cast.damage * (1.0 if layer == 0 else FrostBloom.LAYER_DAMAGE)
+	var hits := 0
+	var heavy := false
+	var shard_sections := {}  # Absolute Zero: sections the shards fly into.
+	var shattered: Array[Enemy] = []
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var enemy := node as Enemy
+		if enemy.hp <= 0.0:
+			continue
+		var v: Vector3 = enemy.global_position - cast.centre
+		v.y = 0.0
+		var cells := FrostBloom.touched(v, enemy.radius, n, count, layer, cast.facing)
+		if cells.is_empty():
+			continue
+		for i in cells:
+			(cast.hit as Array)[i] = true
+		var knock: Vector3 = v.normalized() if v.length() > 0.01 else cast.facing
+		var shatter: bool = n.absolute_zero and enemy.is_frozen()
+		for t in (cells.size() if n.fault_lines else 1):
+			var bonus := 1.0 + (FrostBloom.ZERO_BONUS if shatter and t == 0 else 0.0)
+			enemy.take_hit(damage * bonus, knock, false, false, true)
+		if shatter:
+			enemy.thaw()
+			shattered.append(enemy)
+			FrostBloomFx.shatter(player.ground, player.ground.to_local(enemy.global_position))
+			for i in cells:
+				for side: int in [-1, 1]:
+					var s := i + side
+					if not n.glacier_line:
+						s = posmod(s, count)
+					if s >= 0 and s < count:
+						shard_sections[s] = true
+		elif enemy.hp > 0.0 and randf() < float(n.freeze):
+			enemy.freeze(FrostBloom.FREEZE_TIME)
+		if float(n.chill) > 0.0 and enemy.hp > 0.0:
+			enemy.slow(1.0 - minf(float(n.chill), 0.9), FrostBloom.CHILL_TIME)
+		hits += 1
+		heavy = heavy or enemy.kind == Enemy.Kind.BRUTE
+	if not shard_sections.is_empty():  # The shards hit the sections beside a shattered enemy.
+		for node in get_tree().get_nodes_in_group("enemies"):
+			var enemy := node as Enemy
+			if enemy.hp <= 0.0 or enemy in shattered:
+				continue
+			var v: Vector3 = enemy.global_position - cast.centre
+			v.y = 0.0
+			for i in FrostBloom.touched(v, enemy.radius, n, count, layer, cast.facing):
+				if shard_sections.has(i):
+					enemy.take_hit(damage * FrostBloom.ZERO_SHARDS, v.normalized(), false, false, true)
+					break
+	if hits > 0:
+		_trauma = minf(1.0, _trauma + (0.6 if heavy else 0.4))
+	if layer == int(n.layers) - 1:
+		_bloom_done(cast)
+
+
+## A cast's last layer has burst: `bloom_hits` gets which sections touched an
+## enemy; with Unspent Verses (not an empowered cast, not an echo), every
+## section that hit nothing is stored for the next cast and leaves a faint
+## rune hanging over where it was.
+func _bloom_done(cast: Dictionary) -> void:
+	if cast.echo:
+		return
+	bloom_hits.assign(cast.hit)
+	var n: Dictionary = cast.n
+	if not n.unspent_verses or cast.empowered:
+		return
+	var count: int = cast.count
+	var facing: Vector3 = cast.facing
+	for i in count:
+		if bloom_hits[i]:
+			continue
+		_unspent += 1
+		var at: Vector3
+		if n.glacier_line:
+			at = cast.centre + facing * (FrostBloom.LINE_START + (i + 0.5) * FrostBloom.seg_length(n))
+		else:
+			var a := atan2(facing.z, facing.x) + TAU * i / count
+			at = cast.centre + Vector3(cos(a), 0, sin(a)) * float(n.radius) * 0.55
+		_unspent_runes.append(FrostBloomFx.missed_rune(player.ground, player.ground.to_local(at + Vector3(0, 1.1, 0))))
 
 
 ## Is a point (relative to the character, flat) inside the cleave's arc round
@@ -284,6 +438,9 @@ func _reach(skill: StringName) -> float:
 			return player.skill_numbers(&"multishot").range
 		&"fireball":
 			return Fireball.RANGE
+		&"frost_bloom":
+			var n := player.skill_numbers(&"frost_bloom")  # Layers and Glacier Line reach farther.
+			return FrostBloom.reach(n, int(n.sections) + (_unspent if n.unspent_verses else 0))
 	return -1.0
 
 
@@ -413,6 +570,8 @@ func _echo(skill: StringName) -> void:
 			m.speed = float(m.speed) * float(n.proj_speed)
 			for d in dirs:
 				_volley(from, d, m, share)
+		&"frost_bloom":  # The nova bursts round the rune, its first section towards the target.
+			_frost_bloom(_rune.global_position, Vector3(dir.x, 0, dir.z).normalized(), _echo_damage(skill, n), true)
 		&"cleave":  # A sweep all round the rune (Shatter Ring: twice as wide).
 			var radius := Cleave.RANGE * float(n.area) * (2.0 if n.shatter_ring else 1.0)
 			_shockwave(_rune, radius, _echo_damage(skill, n))
@@ -438,7 +597,7 @@ func _echo_damage(skill: StringName, n: Dictionary) -> float:
 	match skill:
 		&"cleave":
 			damage *= float(n.melee)
-		&"fireball":
+		&"fireball", &"frost_bloom":
 			damage *= float(n.spell)
 	return damage
 

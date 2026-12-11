@@ -65,6 +65,8 @@ var _bleed_left: float = 0.0
 var _bleed_tick: float = 0.0
 var _slow_factor: float = 1.0
 var _slow_left: float = 0.0
+## Frozen (Frost Bloom): seconds left; no moving, no attacking, an icy look.
+var _frozen_left: float = 0.0
 
 
 func setup(p_kind: Kind, area: int = 1) -> void:
@@ -101,13 +103,18 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	var moving := _chase(delta)
-	_attack(delta)
-	var face := Vector3.ZERO
-	if is_instance_valid(target) and (aggro or moving):
-		face = target.global_position - global_position
-		face.y = 0.0
-	_shape.animate(delta, moving, face)
+	if _frozen_left > 0.0:  # Frozen stiff: no chasing, no striking, no moving.
+		_frozen_left -= delta
+		if _frozen_left <= 0.0:
+			thaw()
+	else:
+		var moving := _chase(delta)
+		_attack(delta)
+		var face := Vector3.ZERO
+		if is_instance_valid(target) and (aggro or moving):
+			face = target.global_position - global_position
+			face.y = 0.0
+		_shape.animate(delta, moving, face)
 	_burn(delta)
 	_bleed(delta)
 	_slow_left -= delta
@@ -165,6 +172,26 @@ func _bleed(delta: float) -> void:
 func slow(factor: float, seconds: float) -> void:
 	_slow_factor = minf(factor, _slow_factor) if _slow_left > 0.0 else factor
 	_slow_left = maxf(_slow_left, seconds)
+
+
+## Frozen for `seconds` (Frost Bloom): it stops where it is, a wind-up is cut
+## off, and it turns icy. A longer freeze replaces a shorter one.
+func freeze(seconds: float) -> void:
+	if hp <= 0.0:
+		return
+	_frozen_left = maxf(_frozen_left, seconds)
+	_windup = -1.0
+	_shape.ice(true)
+
+
+func is_frozen() -> bool:
+	return _frozen_left > 0.0 and hp > 0.0
+
+
+## The ice is gone (it ran out, or Absolute Zero shattered it).
+func thaw() -> void:
+	_frozen_left = 0.0
+	_shape.ice(false)
 
 
 ## Pulled toward `point` (world, flat) until `gap` m from it, over `seconds`
@@ -261,16 +288,17 @@ func _attack(delta: float) -> void:
 
 
 ## Takes damage. `knock_dir` (flat, normalized) is where the hit pushes it.
+## `cold`: the hit was cold (pale ice-blue number, no flesh sound: the ice bursts).
 ## `fire`: the hit was fire (its damage number is orange). `quiet`: no hit
 ## sound (a bleed tick).
-func take_hit(damage: float, knock_dir: Vector3, fire: bool = false, quiet: bool = false) -> void:
+func take_hit(damage: float, knock_dir: Vector3, fire: bool = false, quiet: bool = false, cold: bool = false) -> void:
 	if hp <= 0.0:
 		return
 	hp -= damage
-	if not fire and not quiet:  # Fire has its own burst; a bleed tick is quiet.
+	if not fire and not quiet and not cold:  # Fire and cold have their own burst; a bleed tick is quiet.
 		Sfx.play(&"flesh_hit", global_position + Vector3(0, 0.6, 0))
 	alert()  # Shot from afar: it comes for you.
-	_show_damage(damage, DamageNumber.Style.KILL if hp <= 0.0 else (DamageNumber.Style.FIRE if fire else DamageNumber.Style.PHYSICAL))
+	_show_damage(damage, DamageNumber.Style.KILL if hp <= 0.0 else (DamageNumber.Style.FIRE if fire else (DamageNumber.Style.COLD if cold else DamageNumber.Style.PHYSICAL)))
 	if hp <= 0.0:
 		_die()
 		return

@@ -36,7 +36,12 @@ var zone: int = 1
 var player: Player
 
 var _picker: SkillPicker
+var _skill_notes := 0  # Skill level notes on screen (they stack).
+var _skill_note_labels := {}  # Skill -> its note while it's up.
 var _body: BodyTreeView
+## An item dropped from the inventory (World.drop_item puts it on the ground).
+signal item_dropped(item: ItemData)
+
 var _inventory: InventoryView
 var _life_globe: HudGlobe
 var _mana_globe: HudGlobe
@@ -73,6 +78,7 @@ func _ready() -> void:
 	if "--timelog" in OS.get_cmdline_user_args():
 		_debug_time_log.call_deferred()
 	player.leveled_up.connect(_show_level)
+	player.skill_leveled.connect(_show_skill_level)
 	var skills := _menu_button("Skills")
 	skills.pressed.connect(open_skills)
 	var body := _menu_button("Body")
@@ -90,6 +96,7 @@ func _ready() -> void:
 	add_child(_body)
 	_inventory = InventoryView.new()
 	_inventory.player = player
+	_inventory.item_dropped.connect(item_dropped.emit)
 	add_child(_inventory)
 	# Debug: open the picker at start with `-- --skills` (for render checks).
 	if OS.is_debug_build() and "--skills" in OS.get_cmdline_user_args():
@@ -382,6 +389,54 @@ func _add_xp_bar() -> void:
 
 
 ## A level: "Level N" rises in the middle of the screen, swells and fades.
+## A skill levelled (Jacob, 2026-12-11): a smaller note than the character's
+## banner, lower down; several at once stack. "+1 point" is for its own tree.
+func _show_skill_level(skill: StringName, new_level: int) -> void:
+	var data := SkillCatalog.find(skill)
+	if data == null:
+		return
+	if is_instance_valid(_skill_note_labels.get(skill)):  # Its note is still up: just raise the number.
+		(_skill_note_labels[skill] as Label).text = "%s  Level %d" % [data.name, new_level]
+		return
+	var label := Label.new()
+	_skill_note_labels[skill] = label
+	label.text = "%s  Level %d" % [data.name, new_level]
+	label.add_theme_font_override("font", UiFonts.header())
+	label.add_theme_font_size_override("font_size", 30)
+	label.add_theme_color_override("font_color", Color(0.96, 0.76, 0.3))
+	label.add_theme_color_override("font_outline_color", Color(0.1, 0.02, 0.0))
+	label.add_theme_constant_override("outline_size", 10)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	label.offset_left = -300
+	label.offset_right = 300
+	label.offset_top = 500 + 64 * _skill_notes
+	label.offset_bottom = label.offset_top + 40
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gift := Label.new()
+	gift.text = "+1 point in its tree each level"
+	gift.add_theme_font_override("font", UiFonts.header())
+	gift.add_theme_font_size_override("font_size", 18)
+	gift.add_theme_color_override("font_color", Color(0.9, 0.85, 0.72))
+	gift.add_theme_color_override("font_outline_color", Color(0.08, 0.02, 0.0))
+	gift.add_theme_constant_override("outline_size", 6)
+	gift.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gift.position = Vector2(0, 36)
+	gift.size = Vector2(600, 24)
+	label.add_child(gift)
+	label.modulate.a = 0.0
+	add_child(label)
+	_skill_notes += 1
+	var tween := label.create_tween()
+	tween.tween_property(label, "modulate:a", 1.0, 0.2)
+	tween.parallel().tween_property(label, "position:y", label.position.y - 24.0, 1.8)
+	tween.tween_interval(0.6)
+	tween.tween_property(label, "modulate:a", 0.0, 0.6)
+	tween.tween_callback(func() -> void:
+		_skill_notes -= 1
+		label.queue_free())
+
+
 func _show_level(new_level: int) -> void:
 	var label := Label.new()
 	label.text = "Level %d" % new_level

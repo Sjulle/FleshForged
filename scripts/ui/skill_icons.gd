@@ -7,10 +7,12 @@ extends RefCounted
 ## trailing behind it. Multishot: three arrows fanning out, iron heads, dark
 ## red fletching, speed streaks. Fireball: a burning orb, white-hot core,
 ## flames licking back, self-lit.
-## Attribute tabs (asset pass; were pixel placeholders), emblems so they don't
-## repeat the skill icons: STR an upright broadsword, bone grip, blood in
-## the fuller. DEX a drawn recurve bow, an arrow nocked. INT a rune stone
-## with the fire rune (Kenaz, "torch") burning in it, flames licking off the top.
+## Class tabs (Jacob, 2026-12-11: the tabs are the three base classes; a set
+## of rune stones like the burning one he liked): Juggernaut (STR) the strength
+## rune (Uruz) with a dull ember, iron bands, cracks, old blood; Predator (DEX)
+## the fire rune (Kenaz) burning, flames off the top (was the INT tab's);
+## Archivist (INT) the knowledge rune (Ansuz) glowing cyan, drawn again in
+## light above the stone. (The old broadsword and bow emblems are unused.)
 
 const SIZE := 128
 
@@ -41,16 +43,18 @@ static func icon(id: StringName) -> Texture2D:
 			_multishot(p)
 		&"fireball":
 			_fireball(p)
+		&"frost_bloom":
+			_frost_bloom(p)
 		&"echo_rune":
 			_echo_rune(p)
 		&"life_flask":
 			_life_flask(p)
-		&"str":
-			_warrior(p)
-		&"dex":
-			_archer(p)
-		&"int":
+		&"str":  # Juggernaut (Jacob: tabs are the base classes now).
+			_juggernaut(p)
+		&"dex":  # Predator: the burning rune stone (fire is DEX; was the INT tab's).
 			_mage(p)
+		&"int":  # Archivist.
+			_archivist(p)
 		_:
 			return null
 	_drop_shadow(p, Vector2i(3, 5), 3)
@@ -440,3 +444,157 @@ static func _life_flask(p: UiPaint) -> void:
 			var q := c + Vector2(cos(a), sin(a)) * (r - 7.0 - t)
 			var j := int(q.y) * p.w + int(q.x)
 			p.put(j, Color(1.0, 0.95, 0.92), p.height[j], 1.0, 0.55 * sin(PI * k / 60.0))
+
+
+## The class tabs' rune stones (Jacob: the tabs named after the three base
+## classes; a set of rune stones like the burning one he liked). Same rough
+## stone as `_mage` (now Predator's), its own rune and treatment each.
+const STONE_RECT := Rect2(28, 40, 72, 82)
+
+
+## The rough rune stone (outline, grain), lit warm or cold round `rune` by
+## `spill` (its colour) up to `spill_amount`.
+static func _stone(p: UiPaint, rune: Array, seed: int, spill: Color, spill_amount: float) -> void:
+	var stone := UiPaint.TileNoise.new(SIZE, SIZE, seed, 0.12, 3)
+	var fine := UiPaint.TileNoise.new(SIZE, SIZE, seed + 1, 0.4, 2)
+	var rect := STONE_RECT
+	for y in p.h:
+		for x in p.w:
+			var lump := (stone.at(x, y) - 0.5) * 6.0
+			var d := UiPaint.rect_inside(x + 0.5, y + 0.5, rect.position.x, rect.position.y, rect.size.x, rect.size.y, 16.0) + lump
+			if d <= -0.5:
+				continue
+			var g := stone.at(x * 2, y * 2)
+			var col := Color(0.2, 0.19, 0.18).lerp(Color(0.32, 0.3, 0.27), g) * (0.85 + 0.3 * fine.at(x, y))
+			var near := INF
+			for stroke: PackedVector2Array in rune:
+				near = minf(near, _to_polyline(Vector2(x + 0.5, y + 0.5), stroke))
+			col = col.lerp(spill, clampf(1.0 - near / 22.0, 0.0, 1.0) * spill_amount)
+			if d < 1.5:
+				col = UiFrames.OUTLINE
+			p.put(y * p.w + x, col, minf(d, 6.0) * 0.8 + (g - 0.5) * 1.5, 0.15, clampf(d + 0.5, 0.0, 1.0))
+
+
+## Light in a rune's cut: `lip` at the edges, `core` in the middle of the stroke.
+static func _cut_light(p: UiPaint, rune: Array, width: float, lip: Color, core: Color, strength: float) -> void:
+	for y in p.h:
+		for x in p.w:
+			var dist := INF
+			for stroke: PackedVector2Array in rune:
+				dist = minf(dist, _to_polyline(Vector2(x + 0.5, y + 0.5), stroke))
+			if dist > width:
+				continue
+			var k := 1.0 - dist / width
+			var i := y * p.w + x
+			p.color[i] = p.color[i].lerp(lip.lerp(core, smoothstep(0.45, 1.0, k)), smoothstep(0.0, 0.4, k) * strength)
+			p.glow[i] = 1.0
+
+
+## Juggernaut (STR): the strength rune (Uruz) cut deep, a dull ember in the
+## cut; two riveted iron bands bind the stone; cracks and old blood.
+static func _juggernaut(p: UiPaint) -> void:
+	var rune := [PackedVector2Array([Vector2(48, 108), Vector2(48, 56), Vector2(80, 70), Vector2(82, 108)])]
+	_stone(p, rune, 631, Color(0.5, 0.14, 0.05), 0.4)
+	# Cracks running from the edges (dark, sunk).
+	p.groove(PackedVector2Array([Vector2(30, 70), Vector2(38, 74), Vector2(42, 84)]), 1.0, 1.5, UiFrames.OUTLINE, 0.9)
+	p.groove(PackedVector2Array([Vector2(98, 92), Vector2(90, 96), Vector2(88, 104), Vector2(80, 110)]), 1.0, 1.5, UiFrames.OUTLINE, 0.9)
+	p.groove(PackedVector2Array([Vector2(62, 41), Vector2(64, 50), Vector2(60, 58)]), 0.9, 1.2, UiFrames.OUTLINE, 0.9)
+	# Old blood soaked in and run down from the top.
+	p.blob(86, 52, 9, 6, UiFrames.BLOOD_DARK, UiFrames.OUTLINE, 0.5, 0.5, 0.4)
+	p.tube(PackedVector2Array([Vector2(88, 56), Vector2(89, 66), Vector2(88, 74)]), PackedFloat32Array([2.2, 1.6, 1.0]),
+			UiFrames.BLOOD_DARK, UiFrames.BLOOD_DARK.darkened(0.3), 0.6, 0.6, 0.0)
+	p.groove(rune[0], 6.0, 3.5, Color(0.12, 0.02, 0.01), 0.7)
+	_cut_light(p, rune, 3.0, Color(0.22, 0.03, 0.02), Color(0.62, 0.14, 0.05), 0.8)
+	# Two iron bands across the stone, riveted, the ends bent round its edges.
+	for band_y: float in [48.0, 115.0]:
+		p.tube(PackedVector2Array([Vector2(24, band_y + 1.0), Vector2(64, band_y - 1.0), Vector2(104, band_y + 1.0)]),
+				PackedFloat32Array([4.2, 4.6, 4.2]), IRON, IRON.darkened(0.45), 4.0, 0.7, 1.5)
+		for rx: float in [32.0, 64.0, 96.0]:
+			p.dome(rx, band_y, 2.4, IRON_EDGE.darkened(0.2), 2.5, 0.8, 1.2)
+	p.grit(632, 0.25, 0.3)
+
+
+## Archivist (INT): the knowledge rune (Ansuz) glowing cold cyan in the stone,
+## its strokes lifting off the top as lines of light: the rune drawn in the
+## air (the design doc's Archivist casting).
+static func _archivist(p: UiPaint) -> void:
+	var rune := [PackedVector2Array([Vector2(52, 108), Vector2(52, 54)]),
+			PackedVector2Array([Vector2(52, 56), Vector2(80, 72)]),
+			PackedVector2Array([Vector2(52, 74), Vector2(80, 90)])]
+	_stone(p, rune, 641, Color(0.2, 0.45, 0.6), 0.45)
+	for stroke: PackedVector2Array in rune:
+		p.groove(stroke, 5.0, 3.0, Color(0.02, 0.08, 0.12), 0.6)
+	_cut_light(p, rune, 3.4, RuneStoneArt.GLOW, RuneStoneArt.GLOW_HOT, 1.0)
+	# The rune again above the stone, drawn in light, rising and fading upward.
+	var lift := Vector2(66, -2)
+	for stroke: PackedVector2Array in rune:
+		var a: Vector2 = lift + (stroke[0] - Vector2(66, 81)) * 0.42
+		var b: Vector2 = lift + (stroke[1] - Vector2(66, 81)) * 0.42
+		var steps := int(a.distance_to(b) * 3.0) + 1
+		for s in steps + 1:
+			var q := a.lerp(b, float(s) / steps)
+			for w: int in [-1, 0, 1]:
+				for h: int in [-1, 0, 1]:
+					var x := int(q.x) + w
+					var y := int(q.y + 20.0) + h
+					if x < 0 or y < 0 or x >= p.w or y >= p.h:
+						continue
+					var i := y * p.w + x
+					var fade := clampf((y - 6.0) / 30.0, 0.15, 1.0)
+					var core := 1.0 if w == 0 and h == 0 else 0.45
+					p.put(i, RuneStoneArt.GLOW.lerp(RuneStoneArt.GLOW_HOT, core * 0.6), 0.0, 0.0, maxf(p.alpha[i], fade * core))
+					p.glow[i] = 1.0
+	for s in 4:  # Sparks trailing between the stone and the rune above.
+		var e := Vector2(56.0 + s * 6.0 + sin(s * 2.1) * 3.0, 38.0 - s * 4.0)
+		p.dome(e.x, e.y, 1.2, RuneStoneArt.GLOW_HOT, 0.0, 0.0, 0.0)
+		p.glow[int(e.y) * p.w + int(e.x)] = 1.0
+
+
+## Frost Bloom (Archivist): the nova seen from above: four wedges of ice
+## crystals bursting outward from the middle, three spikes each, dark seams
+## between the wedges, a cold glow and mist behind, a rune glint at the heart.
+## The crystals are glassy with a dark void core (cold = void, design doc).
+static func _frost_bloom(p: UiPaint) -> void:
+	var c := Vector2(64, 62)
+	var mist := UiPaint.TileNoise.new(SIZE, SIZE, 811, 0.07, 3)
+	# The cold glow and mist behind, cut by the seams (on the axes).
+	for y in p.h:
+		for x in p.w:
+			var d := Vector2(x + 0.5, y + 0.5) - c
+			var q := d.length() / 58.0
+			if q > 1.0:
+				continue
+			var seam := minf(absf(d.x), absf(d.y))
+			var a := (1.0 - q) * (0.35 + 0.5 * mist.at(x, y)) * smoothstep(1.0, 3.5, seam)
+			var i := y * p.w + x
+			p.put(i, RuneStoneArt.GLOW.darkened(0.35).lerp(Color(0.8, 0.93, 1.0), mist.at(x, y) * 0.5), 0.0, 0.0, a * 0.7)
+			p.glow[i] = 1.0
+	# The crystals: [angle (degrees), length, half width].
+	var spikes: Array = []
+	for s in 4:
+		var mid := 45.0 + 90.0 * s
+		spikes.append([mid - 24.0, 40.0, 6.5])
+		spikes.append([mid + 24.0, 40.0, 6.5])
+		spikes.append([mid, 52.0, 8.5])
+	for y in p.h:
+		for x in p.w:
+			var d := Vector2(x + 0.5, y + 0.5) - c
+			for sp: Array in spikes:
+				var dir := Vector2.from_angle(deg_to_rad(sp[0]))
+				var u := (d.dot(dir) - 9.0) / float(sp[1])  # 0 base .. 1 tip.
+				if u < 0.0 or u > 1.0:
+					continue
+				var v := d.dot(dir.orthogonal())
+				var half: float = float(sp[2]) * (lerpf(0.45, 1.0, u / 0.3) if u < 0.3 else (1.0 - u) / 0.7)
+				var e := half - absf(v)  # Pixels inside the edge.
+				if e < -0.5:
+					continue
+				var lit := v < 0.0  # The facet towards the light (top left).
+				var col := Color(0.55, 0.82, 0.98) if lit else Color(0.16, 0.34, 0.55)
+				col = col.lerp(Color(0.02, 0.03, 0.08), (1.0 - absf(v) / maxf(half, 0.5)) * 0.65 * (1.0 - u))  # Void core.
+				col = col.lerp(Color(0.9, 0.98, 1.0), clampf(1.6 - e, 0.0, 1.0) * 0.8 + pow(u, 6.0) * 0.6)  # Bright edges, tip.
+				var i := y * p.w + x
+				p.put(i, col, 0.0, 0.0, clampf(e + 0.5, 0.0, 1.0))
+				p.glow[i] = 0.6
+	p.dome(c.x, c.y, 4.0, RuneStoneArt.GLOW_HOT, 0.0, 0.0, 0.0)  # The rune glint at the heart.
+	p.glow[int(c.y) * p.w + int(c.x)] = 1.0

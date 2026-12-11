@@ -5,12 +5,18 @@ extends RefCounted
 ## future skills (shown as "?"). Stat lines come from the skills' own numbers,
 ## so they stay in step.
 
-## Attributes (picker tabs; were Warrior, Archer, Mage), in order: [id, name].
-const STYLES := [[&"str", "STR"], [&"dex", "DEX"], [&"int", "INT"]]
+## Attributes, in order: [id, name]. The picker tabs carry the base class of
+## each attribute (Jacob, 2026-12-11; the design doc's classes; were STR / DEX
+## / INT, before that Warrior, Archer, Mage).
+const STYLES := [[&"str", "Juggernaut"], [&"dex", "Predator"], [&"int", "Archivist"]]
 const COLUMNS := 3
 const ROWS := 5
 ## Player level that opens each row (row 0 = bottom). Placeholder numbers.
 const ROW_LEVELS := [1, 5, 10, 20, 30]
+## Mana per use (Jacob: every skill costs mana, spells about double). Placeholders.
+## The Life Flask runs on blood (kills fill it), not mana.
+const ATTACK_COST := 3.0
+const SPELL_COST := 6.0
 
 static var _skills: Array[SkillData] = []
 
@@ -28,6 +34,9 @@ static func all() -> Array[SkillData]:
 				"Throw a ball of fire that bursts on the first enemy it hits, burning everything close by.",
 				["Damage %d, %d splash within %.1f m" % [Fireball.DAMAGE, Fireball.SPLASH_DAMAGE, Fireball.SPLASH_RADIUS],
 					"Range %d m" % Fireball.RANGE]),
+			_make(&"frost_bloom", "Frost Bloom", &"int", 0, 0, SkillData.Weapon.ANY,
+				"Draw a cold rune in the air: ice bursts up all round you in %d sections, spikes and cold mist, hitting every enemy near." % FrostBloom.SECTIONS,
+				["Cold damage %d" % FrostBloom.DAMAGE, "Radius %.1f m, %d sections" % [FrostBloom.RADIUS, FrostBloom.SECTIONS]]),
 			_make(&"echo_rune", "Echo Rune", &"int", 0, 1, SkillData.Weapon.ANY,
 				"Support. Carve a rune into the ground where the fight is. While it lasts, it echoes your main skill from where it lies.",
 				["Echoes at %d%% damage" % roundi(EchoRune.DAMAGE_SHARE * 100.0),
@@ -39,6 +48,10 @@ static func all() -> Array[SkillData]:
 		]
 		find(&"echo_rune").support = true
 		find(&"life_flask").support = true
+		for id in [&"cleave", &"multishot"]:
+			find(id).mana_cost = ATTACK_COST
+		for id in [&"fireball", &"frost_bloom", &"echo_rune"]:
+			find(id).mana_cost = SPELL_COST
 		find(&"life_flask").info = [
 			["Heal", "%d life" % LifeFlask.HEAL],
 			["Over", _secs(LifeFlask.HEAL_TIME)],
@@ -85,6 +98,10 @@ static func all() -> Array[SkillData]:
 			["Recovery", _secs(Fireball.FOLLOW + Fireball.RECOVER)],
 			["Cast time", _secs(Fireball.GATHER + Fireball.THROW + Fireball.FOLLOW + Fireball.RECOVER)],
 		]
+		for skill in _skills:  # The mana cost on the summary and the Info list.
+			if skill.mana_cost > 0.0:
+				skill.stats.append("Costs %d mana" % roundi(skill.mana_cost))
+				skill.info.insert(0, ["Mana cost", "%d" % roundi(skill.mana_cost)])
 	return _skills
 
 

@@ -24,6 +24,10 @@ const MAX_FLIGHT := 13.0
 const RADIUS := 0.2
 ## The flame inside the glass, as a scale of FX.fireball_texture (0.56 m): about 0.3 m, inside the outer panes.
 const FLAME_SCALE := 0.52
+## The fire trail (Trail3D, Godot 4.8): seconds it lasts behind the ball
+## (at 12 m/s about 3.5 m), and its width at the ball (m).
+const TRAIL_TIME := 0.3
+const TRAIL_WIDTH := 0.42
 
 var velocity: Vector3 = Vector3.FORWARD
 var damage: float = 20.0
@@ -45,6 +49,7 @@ var _core: MeshInstance3D
 var _halo: MeshInstance3D
 var _shell: MeshInstance3D
 var _tail: GlassTail
+var _trail: Trail3D
 var _light: LightSource
 var _flame: Sprite3D
 var _pierced: Array = []  # Enemies it burned through (Pierce).
@@ -75,6 +80,9 @@ func _ready() -> void:
 	_shell.mesh = TechFX.facet_mesh(0.2, 0.07, 3)
 	_shell.material_override = TechFX.glass_material(0.55)
 	add_child(_shell)
+	# Under the glass: a fire trail that lingers along the path it flew.
+	_trail = _fire_trail()
+	add_child(_trail)
 	# The tail: glass pieces in a comet outline, each in a fiery glow (GlassTail).
 	_tail = GlassTail.new()
 	_tail.direction = velocity
@@ -185,7 +193,8 @@ func _burst(direct: Enemy) -> void:
 	for part in [_core, _halo, _flame, _shell]:
 		part.visible = false
 	_tail.stop()
-	get_tree().create_timer(0.6).timeout.connect(queue_free)
+	_trail.emitting = false  # The last stretch hangs in the air and fades.
+	get_tree().create_timer(maxf(0.6, TRAIL_TIME + 0.1)).timeout.connect(queue_free)
 
 
 ## Pierce: burns through `enemy` (the full hit) and flies on.
@@ -282,3 +291,38 @@ func _glow(size: float, color: Color, texture: Texture2D = null) -> MeshInstance
 	add_child(glow)
 	return glow
 
+
+
+static var _trail_material: ShaderMaterial
+static var _trail_gradient: Gradient
+static var _trail_curve: Curve
+
+
+## The fire trail (Trail3D): white-hot at the ball, orange, deep red, dark at
+## the end, thinning to a point; flames and cyan edges from shaders/fire_trail.
+## Thinner for the small fireballs a burst throws (Split, Chain).
+func _fire_trail() -> Trail3D:
+	if _trail_material == null:
+		_trail_material = ShaderMaterial.new()
+		_trail_material.shader = preload("res://shaders/fire_trail.gdshader")
+		_trail_gradient = Gradient.new()
+		_trail_gradient.offsets = PackedFloat32Array([0.0, 0.15, 0.5, 0.85, 1.0])
+		_trail_gradient.colors = PackedColorArray([Color(1.0, 0.95, 0.8, 1.0), Color(1.0, 0.6, 0.18, 1.0),
+				Color(0.75, 0.16, 0.04, 0.8), Color(0.25, 0.04, 0.02, 0.4), Color(0.1, 0.02, 0.01, 0.0)])
+		_trail_curve = Curve.new()
+		_trail_curve.add_point(Vector2(0.0, 1.0))
+		_trail_curve.add_point(Vector2(0.4, 0.75))
+		_trail_curve.add_point(Vector2(1.0, 0.1))
+	var trail := Trail3D.new()
+	trail.limit_mode = Trail3D.LIMIT_MODE_LIFETIME
+	trail.lifetime = TRAIL_TIME
+	trail.width = TRAIL_WIDTH * (0.65 if generation > 0 else 1.0)
+	trail.width_curve = _trail_curve
+	trail.color_gradient = _trail_gradient
+	trail.mesh_alignment = LineBase3D.MESH_ALIGNMENT_BILLBOARD
+	trail.material_mode = LineBase3D.MATERIAL_MODE_CUSTOM
+	trail.material = _trail_material
+	trail.tiling_mode = LineBase3D.TILING_MODE_STRETCH
+	trail.min_section_length = 0.1
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return trail
